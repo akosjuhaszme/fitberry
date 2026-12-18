@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+#ifndef SPARKYCLIENT_H
+#define SPARKYCLIENT_H
+
+#include <QDate>
+#include <QObject>
+#include <QSettings>
+#include <QString>
+#include <QVariantList>
+
+class QNetworkAccessManager;
+class QNetworkReply;
+
+// Talks to the user's own SparkyFitness server with an API key (header x-api-key).
+class SparkyClient : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY settingsChanged)
+    Q_PROPERTY(bool configured READ configured NOTIFY settingsChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString dateText READ dateText NOTIFY diaryChanged)
+    Q_PROPERTY(QString totalText READ totalText NOTIFY diaryChanged)
+    // Each item: { title, description, meal }
+    Q_PROPERTY(QVariantList entries READ entries NOTIFY diaryChanged)
+
+public:
+    explicit SparkyClient(QObject *parent = 0);
+
+    QString serverUrl() const;
+    bool configured() const;
+    bool busy() const { return m_busy; }
+    QString status() const { return m_status; }
+    QString dateText() const;
+    QString totalText() const { return m_totalText; }
+    QVariantList entries() const { return m_entries; }
+
+    // url like "https://sparky.example.com" (no trailing slash needed); key from
+    // SparkyFitness web: Settings > API keys. An empty key keeps the saved one.
+    Q_INVOKABLE void saveSettings(const QString &url, const QString &apiKey);
+    Q_INVOKABLE void forgetKey();
+    Q_INVOKABLE void loadToday();
+    Q_INVOKABLE void loadPrevDay();
+    Q_INVOKABLE void loadNextDay();
+    Q_INVOKABLE void reload();
+
+Q_SIGNALS:
+    void settingsChanged();
+    void busyChanged();
+    void statusChanged();
+    void diaryChanged();
+
+private Q_SLOTS:
+    void onDiaryReply();
+
+private:
+    QNetworkReply *get(const QString &path);
+    void setBusy(bool b);
+    void setStatus(const QString &s);
+
+    QNetworkAccessManager *m_net;
+    QSettings m_settings;
+    QDate m_date;
+    bool m_busy;
+    QString m_status;
+    QString m_totalText;
+    QVariantList m_entries;
+};
+
+#endif
