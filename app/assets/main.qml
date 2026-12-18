@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+import bb.cascades 1.4
+
+NavigationPane {
+    id: nav
+
+    Page {
+        id: diaryPage
+        titleBar: TitleBar {
+            title: "FitBerry · " + _sparky.dateText
+        }
+        actions: [
+            ActionItem {
+                title: qsTr("Previous day")
+                ActionBar.placement: ActionBarPlacement.OnBar
+                onTriggered: _sparky.loadPrevDay()
+            },
+            ActionItem {
+                title: qsTr("Today")
+                ActionBar.placement: ActionBarPlacement.OnBar
+                onTriggered: _sparky.loadToday()
+            },
+            ActionItem {
+                title: qsTr("Next day")
+                ActionBar.placement: ActionBarPlacement.OnBar
+                onTriggered: _sparky.loadNextDay()
+            },
+            ActionItem {
+                title: qsTr("Refresh")
+                ActionBar.placement: ActionBarPlacement.InOverflow
+                onTriggered: _sparky.reload()
+            },
+            ActionItem {
+                title: qsTr("Server settings")
+                ActionBar.placement: ActionBarPlacement.InOverflow
+                onTriggered: settingsBox.visible = true
+            }
+        ]
+
+        Container {
+            leftPadding: ui.du(2)
+            rightPadding: ui.du(2)
+            topPadding: ui.du(2)
+
+            Container {
+                id: settingsBox
+                visible: !_sparky.configured
+                Label {
+                    text: qsTr("Your SparkyFitness server address and API key (web: Settings > API keys).")
+                    multiline: true
+                }
+                TextField {
+                    id: urlField
+                    hintText: "https://sparky.example.com"
+                    text: _sparky.serverUrl
+                    inputMode: TextFieldInputMode.Url
+                }
+                TextField {
+                    id: keyField
+                    hintText: qsTr("API key (leave empty to keep the saved one)")
+                    inputMode: TextFieldInputMode.Password
+                }
+                Button {
+                    text: qsTr("Save")
+                    onClicked: {
+                        _sparky.saveSettings(urlField.text, keyField.text);
+                        keyField.text = "";
+                        settingsBox.visible = !_sparky.configured;
+                    }
+                }
+                Divider { }
+            }
+
+            Label {
+                text: qsTr("Total: %1").arg(_sparky.totalText)
+                visible: _sparky.totalText != ""
+                textStyle.base: SystemDefaults.TextStyles.TitleText
+            }
+            Label {
+                text: _sparky.status
+                visible: _sparky.status != ""
+                multiline: true
+            }
+            ActivityIndicator {
+                running: _sparky.busy
+                visible: _sparky.busy
+            }
+            ListView {
+                id: entryList
+                dataModel: ArrayDataModel {
+                    id: entryModel
+                }
+                listItemComponents: [
+                    ListItemComponent {
+                        type: ""
+                        StandardListItem {
+                            title: ListItemData.title
+                            description: ListItemData.description
+                            status: ListItemData.meal
+                        }
+                    }
+                ]
+            }
+        }
+    }
+
+    function fillList() {
+        entryModel.clear();
+        var list = _sparky.entries;
+        for (var i = 0; i < list.length; ++i)
+            entryModel.append(list[i]);
+    }
+
+    onCreationCompleted: {
+        _sparky.diaryChanged.connect(nav.fillList);
+        _sparky.reload();
+    }
+}
