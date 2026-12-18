@@ -150,3 +150,63 @@ void SparkyClient::setStatus(const QString &s)
     m_status = s;
     emit statusChanged();
 }
+
+void SparkyClient::searchFoods(const QString &text)
+{
+    const QString term = text.trimmed();
+    if (!configured() || term.isEmpty())
+        return;
+    QUrl url(serverUrl() + "/api/foods/foods-paginated");
+    url.addQueryItem("searchTerm", term);
+    url.addQueryItem("currentPage", "1");
+    url.addQueryItem("itemsPerPage", "20");
+    url.addQueryItem("sortBy", "name:asc");
+    QNetworkRequest req(url);
+    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
+    setBusy(true);
+    setStatus(QString());
+    QNetworkReply *reply = m_net->get(req);
+    connect(reply, SIGNAL(finished()), this, SLOT(onFoodsReply()));
+}
+
+void SparkyClient::onFoodsReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    setBusy(false);
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply->error() != QNetworkReply::NoError || status != 200) {
+        setStatus(tr("Search failed: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        return;
+    }
+    bb::data::JsonDataAccess jda;
+    const QVariantMap answer = jda.loadFromBuffer(reply->readAll()).toMap();
+    if (jda.hasError()) {
+        setStatus(tr("The server sent an answer FitBerry cannot read."));
+        return;
+    }
+    const QVariantList list = answer.value("foods").toList();
+    m_foods.clear();
+    for (int i = 0; i < list.size(); ++i) {
+        const QVariantMap f = list.at(i).toMap();
+        const QVariantMap v = f.value("default_variant").toMap();
+        QString title = f.value("name").toString();
+        const QString brand = f.value("brand").toString();
+        if (!brand.isEmpty())
+            title += " (" + brand + ")";
+        QVariantMap item;
+        item["title"] = title;
+        item["description"] = v.value("serving_size").toString() + " " + v.value("serving_unit").toString()
+                              + " · " + kcalText(v.value("calories").toDouble());
+        item["foodId"] = f.value("id").toString();
+        item["variantId"] = v.value("id").toString();
+        m_foods.append(item);
+    }
+    if (m_foods.isEmpty())
+        setStatus(tr("No food found."));
+    emit foodsChanged();
+}

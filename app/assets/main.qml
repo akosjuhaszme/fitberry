@@ -4,12 +4,27 @@ import bb.cascades 1.4
 NavigationPane {
     id: nav
 
+    attachedObjects: [
+        ComponentDefinition {
+            id: searchPageDefinition
+            source: "asset:///SearchPage.qml"
+        }
+    ]
+
     Page {
         id: diaryPage
         titleBar: TitleBar {
             title: "FitBerry · " + _sparky.dateText
         }
         actions: [
+            ActionItem {
+                title: qsTr("Search food")
+                ActionBar.placement: ActionBarPlacement.Signature
+                onTriggered: {
+                    var page = searchPageDefinition.createObject();
+                    nav.push(page);
+                }
+            },
             ActionItem {
                 title: qsTr("Previous day")
                 ActionBar.placement: ActionBarPlacement.OnBar
@@ -110,6 +125,8 @@ NavigationPane {
         for (var i = 0; i < list.length; ++i)
             entryModel.append(list[i]);
     }
+
+    onPopTransitionEnded: page.destroy()
 
     onCreationCompleted: {
         _sparky.diaryChanged.connect(nav.fillList);
