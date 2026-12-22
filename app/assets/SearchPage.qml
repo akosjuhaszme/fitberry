@@ -3,9 +3,16 @@ import bb.cascades 1.4
 
 Page {
     id: searchPage
+    property variant selected: 0
     titleBar: TitleBar {
         title: qsTr("Search food")
     }
+    attachedObjects: [
+        ComponentDefinition {
+            id: optionDefinition
+            Option { }
+        }
+    ]
     Container {
         leftPadding: ui.du(2)
         rightPadding: ui.du(2)
@@ -15,6 +22,43 @@ Page {
             hintText: qsTr("Food name")
             input.submitKey: SubmitKey.Search
             input.onSubmitted: _sparky.searchFoods(searchField.text)
+        }
+        Container {
+            id: logBox
+            visible: false
+            Label {
+                id: selectedLabel
+                textStyle.base: SystemDefaults.TextStyles.TitleText
+                multiline: true
+            }
+            Container {
+                layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                TextField {
+                    id: quantityField
+                    inputMode: TextFieldInputMode.NumbersAndPunctuation
+                    layoutProperties: StackLayoutProperties { spaceQuota: 2 }
+                }
+                Label {
+                    id: unitLabel
+                    verticalAlignment: VerticalAlignment.Center
+                    layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                }
+            }
+            DropDown {
+                id: mealDrop
+                title: qsTr("Meal")
+            }
+            Button {
+                text: qsTr("Log")
+                horizontalAlignment: HorizontalAlignment.Fill
+                onClicked: {
+                    var q = parseFloat(quantityField.text.replace(",", "."));
+                    if (!searchPage.selected || isNaN(q) || q <= 0 || mealDrop.selectedIndex < 0) return;
+                    _sparky.logFood(searchPage.selected.foodId, searchPage.selected.variantId,
+                                    mealDrop.selectedValue, q, searchPage.selected.servingUnit);
+                }
+            }
+            Divider { }
         }
         Label {
             text: _sparky.status
@@ -39,6 +83,14 @@ Page {
                     }
                 }
             ]
+            onTriggered: {
+                var item = foodModel.data(indexPath);
+                searchPage.selected = item;
+                selectedLabel.text = item.title;
+                quantityField.text = "" + item.servingSize;
+                unitLabel.text = item.servingUnit;
+                logBox.visible = true;
+            }
         }
     }
     function fillFoods() {
@@ -47,8 +99,28 @@ Page {
         for (var i = 0; i < list.length; ++i)
             foodModel.append(list[i]);
     }
+    function fillMeals() {
+        mealDrop.removeAll();
+        var list = _sparky.mealTypes;
+        for (var i = 0; i < list.length; ++i) {
+            var opt = optionDefinition.createObject();
+            opt.text = list[i].name;
+            opt.value = list[i].id;
+            mealDrop.add(opt);
+        }
+        if (list.length > 0)
+            mealDrop.selectedIndex = 0;
+    }
+    function onLogged() {
+        logBox.visible = false;
+        searchPage.selected = 0;
+    }
     onCreationCompleted: {
         _sparky.foodsChanged.connect(searchPage.fillFoods);
+        _sparky.mealTypesChanged.connect(searchPage.fillMeals);
+        _sparky.foodLogged.connect(searchPage.onLogged);
+        searchPage.fillMeals();
+        _sparky.loadMealTypes();
         searchField.requestFocus();
     }
 }
