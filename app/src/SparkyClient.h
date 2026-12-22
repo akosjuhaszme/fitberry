@@ -25,6 +25,8 @@ class SparkyClient : public QObject
     Q_PROPERTY(QVariantList entries READ entries NOTIFY diaryChanged)
     // Search results. Each item: { title, description, foodId, variantId }
     Q_PROPERTY(QVariantList foods READ foods NOTIFY foodsChanged)
+    // Visible meal types, sorted. Each item: { id, name }
+    Q_PROPERTY(QVariantList mealTypes READ mealTypes NOTIFY mealTypesChanged)
 
 public:
     explicit SparkyClient(QObject *parent = 0);
@@ -38,6 +40,11 @@ public:
     QVariantList entries() const { return m_entries; }
     QVariantList foods() const { return m_foods; }
     Q_INVOKABLE void searchFoods(const QString &text);
+    QVariantList mealTypes() const { return m_mealTypes; }
+    Q_INVOKABLE void loadMealTypes();
+    // Logs into the day shown on the diary page.
+    Q_INVOKABLE void logFood(const QString &foodId, const QString &variantId,
+                             const QString &mealTypeId, double quantity, const QString &unit);
 
     // url like "https://sparky.example.com" (no trailing slash needed); key from
     // SparkyFitness web: Settings > API keys. An empty key keeps the saved one.
@@ -54,10 +61,14 @@ Q_SIGNALS:
     void statusChanged();
     void diaryChanged();
     void foodsChanged();
+    void mealTypesChanged();
+    void foodLogged();
 
 private Q_SLOTS:
     void onDiaryReply();
     void onFoodsReply();
+    void onMealTypesReply();
+    void onLogReply();
 
 private:
     QNetworkReply *get(const QString &path);
@@ -72,6 +83,7 @@ private:
     QString m_totalText;
     QVariantList m_entries;
     QVariantList m_foods;
+    QVariantList m_mealTypes;
 };
 
 #endif

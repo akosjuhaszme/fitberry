@@ -204,9 +204,93 @@ void SparkyClient::onFoodsReply()
                               + " · " + kcalText(v.value("calories").toDouble());
         item["foodId"] = f.value("id").toString();
         item["variantId"] = v.value("id").toString();
+        item["servingSize"] = v.value("serving_size").toDouble();
+        item["servingUnit"] = v.value("serving_unit").toString();
         m_foods.append(item);
     }
     if (m_foods.isEmpty())
         setStatus(tr("No food found."));
     emit foodsChanged();
+}
+
+void SparkyClient::loadMealTypes()
+{
+    if (!configured())
+        return;
+    QNetworkReply *reply = get("/api/meal-types");
+    connect(reply, SIGNAL(finished()), this, SLOT(onMealTypesReply()));
+}
+
+void SparkyClient::onMealTypesReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (reply->error() != QNetworkReply::NoError)
+        return;
+    bb::data::JsonDataAccess jda;
+    const QVariantList list = jda.loadFromBuffer(reply->readAll()).toList();
+    if (jda.hasError())
+        return;
+    // simple insertion sort by sort_order (lists are tiny)
+    QVariantList sorted;
+    for (int i = 0; i < list.size(); ++i) {
+        const QVariantMap m = list.at(i).toMap();
+        if (m.contains("is_visible") && !m.value("is_visible").toBool())
+            continue;
+        QVariantMap item;
+        item["id"] = m.value("id").toString();
+        item["name"] = m.value("name").toString();
+        item["order"] = m.value("sort_order").toInt();
+        int pos = sorted.size();
+        while (pos > 0 && sorted.at(pos - 1).toMap().value("order").toInt() > item.value("order").toInt())
+            --pos;
+        sorted.insert(pos, item);
+    }
+    m_mealTypes = sorted;
+    emit mealTypesChanged();
+}
+
+void SparkyClient::logFood(const QString &foodId, const QString &variantId,
+                           const QString &mealTypeId, double quantity, const QString &unit)
+{
+    if (!configured() || foodId.isEmpty() || mealTypeId.isEmpty() || quantity <= 0.0)
+        return;
+    QVariantMap body;
+    body["food_id"] = foodId;
+    if (!variantId.isEmpty())
+        body["variant_id"] = variantId;
+    body["meal_type_id"] = mealTypeId;
+    body["quantity"] = quantity;
+    body["unit"] = unit;
+    body["entry_date"] = m_date.toString("yyyy-MM-dd");
+    QByteArray json;
+    bb::data::JsonDataAccess jda;
+    jda.saveToBuffer(QVariant(body), &json);
+    QNetworkRequest req(QUrl(serverUrl() + "/api/food-entries/"));
+    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("Content-Type", "application/json");
+    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
+    setBusy(true);
+    QNetworkReply *reply = m_net->post(req, json);
+    connect(reply, SIGNAL(finished()), this, SLOT(onLogReply()));
+}
+
+void SparkyClient::onLogReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    setBusy(false);
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply->error() != QNetworkReply::NoError || (status != 200 && status != 201)) {
+        setStatus(tr("Could not log the food: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        return;
+    }
+    setStatus(tr("Logged."));
+    emit foodLogged();
+    reload();
 }
