@@ -109,12 +109,25 @@ NavigationPane {
                     ListItemComponent {
                         type: ""
                         StandardListItem {
+                            id: entryItem
                             title: ListItemData.title
                             description: ListItemData.description
                             status: ListItemData.meal
+                            contextActions: [
+                                ActionSet {
+                                    title: ListItemData.title
+                                    DeleteActionItem {
+                                        title: qsTr("Delete")
+                                        onTriggered: entryItem.ListItem.view.deleteEntry(ListItemData.id)
+                                    }
+                                }
+                            ]
                         }
                     }
                 ]
+                function deleteEntry(entryId) {
+                    _sparky.deleteEntry(entryId);
+                }
             }
         }
     }

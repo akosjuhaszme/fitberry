@@ -128,6 +128,7 @@ void SparkyClient::onDiaryReply()
         item["title"] = e.name;
         item["description"] = QString::number(e.quantity) + " " + e.unit + " · " + kcalText(e.kcal);
         item["meal"] = e.mealType;
+        item["id"] = e.id;
         m_entries.append(item);
     }
     m_totalText = kcalText(total);
@@ -292,5 +293,33 @@ void SparkyClient::onLogReply()
     }
     setStatus(tr("Logged."));
     emit foodLogged();
+    reload();
+}
+
+void SparkyClient::deleteEntry(const QString &entryId)
+{
+    if (!configured() || entryId.isEmpty())
+        return;
+    QNetworkRequest req(QUrl(serverUrl() + "/api/food-entries/" + entryId));
+    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
+    setBusy(true);
+    QNetworkReply *reply = m_net->deleteResource(req);
+    connect(reply, SIGNAL(finished()), this, SLOT(onDeleteReply()));
+}
+
+void SparkyClient::onDeleteReply()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    setBusy(false);
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply->error() != QNetworkReply::NoError || (status != 200 && status != 204)) {
+        setStatus(tr("Could not delete the entry: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        return;
+    }
     reload();
 }
