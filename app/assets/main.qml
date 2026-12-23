@@ -75,6 +75,11 @@ NavigationPane {
                     hintText: qsTr("API key (leave empty to keep the saved one)")
                     inputMode: TextFieldInputMode.Password
                 }
+                Label {
+                    text: _sparky.clientCertText
+                    multiline: true
+                    textStyle.base: SystemDefaults.TextStyles.SubtitleText
+                }
                 Button {
                     text: qsTr("Save")
                     onClicked: {
