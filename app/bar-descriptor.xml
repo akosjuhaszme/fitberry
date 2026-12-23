@@ -2,7 +2,7 @@
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
     <id>com.github.akosjuhaszme.fitberry</id>
     <name>FitBerry</name>
-    <versionNumber>0.0.5</versionNumber>
+    <versionNumber>0.0.6</versionNumber>
     <buildId>1</buildId>
     <author>akosjuhaszme</author>
     <initialWindow>

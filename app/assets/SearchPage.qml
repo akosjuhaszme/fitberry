@@ -54,8 +54,8 @@ Page {
                 onClicked: {
                     var q = parseFloat(quantityField.text.replace(",", "."));
                     if (!searchPage.selected || isNaN(q) || q <= 0 || mealDrop.selectedIndex < 0) return;
-                    _sparky.logFood(searchPage.selected.foodId, searchPage.selected.variantId,
-                                    mealDrop.selectedValue, q, searchPage.selected.servingUnit);
+                    _sparky.logFoodItem(searchPage.selected.index, mealDrop.selectedValue, q,
+                                        searchPage.selected.servingUnit);
                 }
             }
             Divider { }
