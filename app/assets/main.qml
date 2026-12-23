@@ -71,6 +71,12 @@ NavigationPane {
                     inputMode: TextFieldInputMode.Url
                 }
                 TextField {
+                    id: nameField
+                    hintText: qsTr("Server name (optional, e.g. fitberry.internal)")
+                    text: _sparky.serverName
+                    inputMode: TextFieldInputMode.Url
+                }
+                TextField {
                     id: keyField
                     hintText: qsTr("API key (leave empty to keep the saved one)")
                     inputMode: TextFieldInputMode.Password
@@ -83,7 +89,7 @@ NavigationPane {
                 Button {
                     text: qsTr("Save")
                     onClicked: {
-                        _sparky.saveSettings(urlField.text, keyField.text);
+                        _sparky.saveSettings(urlField.text, keyField.text, nameField.text);
                         keyField.text = "";
                         settingsBox.visible = !_sparky.configured;
                     }

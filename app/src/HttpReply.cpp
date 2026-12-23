@@ -22,9 +22,13 @@ bool HttpReply::hasClientCert()
     return QFile::exists(clientCertDir() + "/client.pem") && QFile::exists(clientCertDir() + "/client.key");
 }
 
-static TlsHttpResult runRequest(const std::string &method, const std::string &host,
-                                const std::string &path, const std::vector<std::string> &headers,
-                                const std::string &body)
+// One request's inputs (Qt 4's QtConcurrent::run takes at most 5 arguments).
+struct TlsJob {
+    std::string method, host, tlsName, path, body;
+    std::vector<std::string> headers;
+};
+
+static TlsHttpResult runRequest(const TlsJob &job)
 {
     std::string extraCa, cert, key;
     if (HttpReply::hasServerCa())
@@ -33,11 +37,11 @@ static TlsHttpResult runRequest(const std::string &method, const std::string &ho
         cert = (HttpReply::clientCertDir() + "/client.pem").toUtf8().constData();
         key = (HttpReply::clientCertDir() + "/client.key").toUtf8().constData();
     }
-    return tlsHttpRequest(method, host, path, headers, body, kCaFile, extraCa, cert, key, 30000);
+    return tlsHttpRequest(job.method, job.host, job.tlsName, job.path, job.headers, job.body, kCaFile, extraCa, cert, key, 30000);
 }
 
-HttpReply::HttpReply(const QByteArray &method, const QString &url, const QList<QByteArray> &headers,
-                     const QByteArray &body, QObject *parent)
+HttpReply::HttpReply(const QByteArray &method, const QString &url, const QString &tlsName,
+                     const QList<QByteArray> &headers, const QByteArray &body, QObject *parent)
     : QObject(parent)
 {
     connect(&m_watcher, SIGNAL(finished()), this, SLOT(onDone()));
@@ -55,14 +59,15 @@ HttpReply::HttpReply(const QByteArray &method, const QString &url, const QList<Q
         path = "/";
     if (u.hasQuery())
         path += '?' + u.encodedQuery();
-    std::vector<std::string> h;
+    TlsJob job;
+    job.method = std::string(method.constData(), method.size());
+    job.host = std::string(host.constData(), host.size());
+    job.tlsName = std::string(tlsName.trimmed().toUtf8().constData());
+    job.path = std::string(path.constData(), path.size());
+    job.body = std::string(body.constData(), body.size());
     for (int i = 0; i < headers.size(); ++i)
-        h.push_back(std::string(headers.at(i).constData(), headers.at(i).size()));
-    m_watcher.setFuture(QtConcurrent::run(runRequest,
-                                          std::string(method.constData(), method.size()),
-                                          std::string(host.constData(), host.size()),
-                                          std::string(path.constData(), path.size()), h,
-                                          std::string(body.constData(), body.size())));
+        job.headers.push_back(std::string(headers.at(i).constData(), headers.at(i).size()));
+    m_watcher.setFuture(QtConcurrent::run(runRequest, job));
 }
 
 void HttpReply::onDone()
