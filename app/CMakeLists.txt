@@ -25,4 +25,4 @@ qt4_wrap_cpp(MOC_SOURCES src/SparkyClient.h src/HttpReply.h)
 add_executable(fitberry src/main.cpp src/SparkyClient.cpp src/DiaryParse.cpp src/HttpReply.cpp src/TlsHttp.cpp ${MOC_SOURCES})
 target_include_directories(fitberry PRIVATE src)
 target_link_libraries(fitberry PRIVATE
-    bbcascades bbsystem bbdata bb QtDeclarative QtScript QtSvg QtSql QtXmlPatterns QtGui QtNetwork mbedtls_bundled socket QtCore)
+    bbcascades bbcascadesmultimedia bbsystem bbdata bb QtDeclarative QtScript QtSvg QtSql QtXmlPatterns QtGui QtNetwork mbedtls_bundled socket QtCore)
