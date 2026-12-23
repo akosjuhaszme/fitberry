@@ -128,6 +128,7 @@ bool tlsHttpGlobalInit()
 TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                              const std::string &path, const std::vector<std::string> &headers,
                              const std::string &body, const std::string &caFile,
+                             const std::string &extraCaFile,
                              const std::string &certFile, const std::string &keyFile, int timeoutMs)
 {
     pthread_mutex_lock(&g_lock);
@@ -166,6 +167,12 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         if (ret != 0) { r.error = mbedErr("rng", ret); break; }
         ret = mbedtls_x509_crt_parse_file(&ca, caFile.c_str());
         if (ret < 0) { r.error = mbedErr("CA file", ret); break; }
+        if (!extraCaFile.empty()) {
+            // Own CA of a private server: added to the bundled roots; chain and
+            // hostname/IP checks stay on (VERIFY_REQUIRED + set_hostname below).
+            ret = mbedtls_x509_crt_parse_file(&ca, extraCaFile.c_str());
+            if (ret != 0) { r.error = mbedErr("server CA file (Documents/FitBerry/ca.pem)", ret); break; }
+        }
         ret = mbedtls_net_connect(&net, name.c_str(), port.c_str(), MBEDTLS_NET_PROTO_TCP);
         if (ret != 0) { r.error = mbedErr("connect", ret); break; }
         ret = mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,

@@ -39,4 +39,6 @@ Caddy: `tls { client_auth { mode require_and_verify  trusted_ca_cert_file /etc/f
 
 On the phone, copy `client.pem` and `client.key` (PEM, key **unencrypted**; not .p12) into `Documents/FitBerry/` (`/accounts/1000/shared/documents/FitBerry/`), then open FitBerry's settings and tap Save: the settings box shows whether the certificate is in use. FitBerry never copies or logs the key. Without the files it connects without a client certificate.
 
+If your server's HTTPS certificate comes from your **own CA** (not a public one), also copy that CA certificate as `Documents/FitBerry/ca.pem`; it is trusted in addition to the built-in roots, and the chain and hostname/IP checks stay on. A port in the address (e.g. `https://vpn.example.com:9443`) and a bare IPv4 address work; with an IP, the server certificate must list that IP as a subjectAltName.
+
 License: MIT.

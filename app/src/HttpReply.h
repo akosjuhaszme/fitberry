@@ -27,6 +27,8 @@ public:
     // Optional mTLS: client.pem + client.key (unencrypted PEM) in this folder.
     static QString clientCertDir();
     static bool hasClientCert();
+    // Optional private CA for the server's certificate: ca.pem in the same folder.
+    static bool hasServerCa();
 
 Q_SIGNALS:
     void finished();

@@ -12,6 +12,11 @@ QString HttpReply::clientCertDir()
     return QString::fromLatin1("/accounts/1000/shared/documents/FitBerry");
 }
 
+bool HttpReply::hasServerCa()
+{
+    return QFile::exists(clientCertDir() + "/ca.pem");
+}
+
 bool HttpReply::hasClientCert()
 {
     return QFile::exists(clientCertDir() + "/client.pem") && QFile::exists(clientCertDir() + "/client.key");
@@ -21,12 +26,14 @@ static TlsHttpResult runRequest(const std::string &method, const std::string &ho
                                 const std::string &path, const std::vector<std::string> &headers,
                                 const std::string &body)
 {
-    std::string cert, key;
+    std::string extraCa, cert, key;
+    if (HttpReply::hasServerCa())
+        extraCa = (HttpReply::clientCertDir() + "/ca.pem").toUtf8().constData();
     if (HttpReply::hasClientCert()) {
         cert = (HttpReply::clientCertDir() + "/client.pem").toUtf8().constData();
         key = (HttpReply::clientCertDir() + "/client.key").toUtf8().constData();
     }
-    return tlsHttpRequest(method, host, path, headers, body, kCaFile, cert, key, 30000);
+    return tlsHttpRequest(method, host, path, headers, body, kCaFile, extraCa, cert, key, 30000);
 }
 
 HttpReply::HttpReply(const QByteArray &method, const QString &url, const QList<QByteArray> &headers,
