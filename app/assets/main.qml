@@ -19,6 +19,7 @@ NavigationPane {
         actions: [
             ActionItem {
                 title: qsTr("Search food")
+                imageSource: "asset:///images/ic_search_white.png"
                 ActionBar.placement: ActionBarPlacement.Signature
                 onTriggered: {
                     var page = searchPageDefinition.createObject();
@@ -27,28 +28,35 @@ NavigationPane {
             },
             ActionItem {
                 title: qsTr("Previous day")
+                imageSource: "asset:///images/ic_prev.png"
                 ActionBar.placement: ActionBarPlacement.OnBar
                 onTriggered: _sparky.loadPrevDay()
             },
             ActionItem {
                 title: qsTr("Today")
+                imageSource: "asset:///images/ic_today.png"
                 ActionBar.placement: ActionBarPlacement.OnBar
                 onTriggered: _sparky.loadToday()
             },
             ActionItem {
                 title: qsTr("Next day")
+                imageSource: "asset:///images/ic_next.png"
                 ActionBar.placement: ActionBarPlacement.OnBar
                 onTriggered: _sparky.loadNextDay()
             },
             ActionItem {
                 title: qsTr("Refresh")
+                imageSource: "asset:///images/ic_refresh.png"
                 ActionBar.placement: ActionBarPlacement.InOverflow
                 onTriggered: _sparky.reload()
             },
             ActionItem {
                 title: qsTr("Server settings")
                 ActionBar.placement: ActionBarPlacement.InOverflow
-                onTriggered: settingsBox.visible = true
+                onTriggered: {
+                    _sparky.checkCertFiles();
+                    settingsBox.visible = true;
+                }
             }
         ]
 

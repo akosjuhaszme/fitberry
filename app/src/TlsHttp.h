@@ -35,4 +35,9 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                              const std::string &extraCaFile,
                              const std::string &certFile, const std::string &keyFile, int timeoutMs);
 
+// Checks one PEM file without connecting (for an on-screen status).
+// isKey=false: certificate(s), returns "" and fills *info with "N cert(s), first: <subject>".
+// isKey=true: private key (unencrypted). Returns an error text, or "" when it parses.
+std::string tlsHttpCheckPem(const std::string &file, bool isKey, std::string *info);
+
 #endif

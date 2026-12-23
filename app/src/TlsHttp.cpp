@@ -120,6 +120,55 @@ pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 } // namespace
 
+std::string tlsHttpCheckPem(const std::string &file, bool isKey, std::string *info)
+{
+    pthread_mutex_lock(&g_lock);
+    std::string err;
+    if (isKey) {
+        mbedtls_pk_context pk;
+        mbedtls_entropy_context entropy;
+        mbedtls_ctr_drbg_context drbg;
+        mbedtls_pk_init(&pk);
+        mbedtls_entropy_init(&entropy);
+        mbedtls_ctr_drbg_init(&drbg);
+        int ret = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
+                                        (const unsigned char *)"fitberry", 8);
+        if (ret == 0)
+            ret = mbedtls_pk_parse_keyfile(&pk, file.c_str(), 0, mbedtls_ctr_drbg_random, &drbg);
+        if (ret != 0)
+            err = mbedErr("cannot read the key (must be unencrypted PEM)", ret);
+        else if (info)
+            *info = mbedtls_pk_get_name(&pk);
+        mbedtls_pk_free(&pk);
+        mbedtls_ctr_drbg_free(&drbg);
+        mbedtls_entropy_free(&entropy);
+    } else {
+        mbedtls_x509_crt crt;
+        mbedtls_x509_crt_init(&crt);
+        const int ret = mbedtls_x509_crt_parse_file(&crt, file.c_str());
+        if (ret < 0) {
+            err = mbedErr("cannot read the certificate (must be PEM)", ret);
+        } else if (ret > 0 && crt.raw.len == 0) {
+            err = "no usable certificate in the file";
+        } else if (info) {
+            int n = 0;
+            for (const mbedtls_x509_crt *c = &crt; c && c->raw.len; c = c->next)
+                ++n;
+            char subj[256];
+            if (mbedtls_x509_dn_gets(subj, sizeof subj, &crt.subject) < 0)
+                subj[0] = 0;
+            char num[16];
+            snprintf(num, sizeof num, "%d", n);
+            *info = std::string(num) + (n == 1 ? " certificate, " : " certificates, ") + subj;
+            if (ret > 0)
+                *info += " (some entries skipped)";
+        }
+        mbedtls_x509_crt_free(&crt);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return err;
+}
+
 bool tlsHttpGlobalInit()
 {
     return psa_crypto_init() == PSA_SUCCESS;

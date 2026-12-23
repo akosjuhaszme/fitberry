@@ -94,7 +94,10 @@ QByteArray HttpReply::body() const
 
 QString HttpReply::errorString() const
 {
-    return QString::fromUtf8(m_result.error.c_str());
+    QString e = QString::fromUtf8(m_result.error.c_str());
+    if (e.startsWith("certificate:") && !hasServerCa())
+        e += QString::fromLatin1(" No own server CA is in use: see Server settings for Documents/FitBerry/ca.pem.");
+    return e;
 }
 
 QString HttpReply::tlsInfo() const
