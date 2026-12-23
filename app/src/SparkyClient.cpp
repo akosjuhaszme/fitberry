@@ -2,6 +2,9 @@
 #include "SparkyClient.h"
 #include "DiaryParse.h"
 
+#include <QDir>
+#include <QFile>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
 #include "HttpReply.h"
@@ -15,6 +18,7 @@ SparkyClient::SparkyClient(QObject *parent)
     , m_date(QDate::currentDate())
     , m_busy(false)
 {
+    checkCertFiles();
 }
 
 QString SparkyClient::serverUrl() const
@@ -29,13 +33,49 @@ bool SparkyClient::configured() const
 
 QString SparkyClient::clientCertText() const
 {
-    QString t = HttpReply::hasClientCert()
-        ? tr("Client certificate: in use (Documents/FitBerry/client.pem + client.key).")
-        : tr("Client certificate: none (optional; for servers that require one, put client.pem "
-             "and client.key into Documents/FitBerry).");
-    if (HttpReply::hasServerCa())
-        t += "\n" + tr("Own server CA: in use (Documents/FitBerry/ca.pem).");
-    return t;
+    return m_certText;
+}
+
+// One status line per optional file: found / readable / parsed.
+static QString fileStatus(const QString &name, bool isKey)
+{
+    const QString path = HttpReply::clientCertDir() + "/" + name;
+    QFile f(path);
+    if (!f.exists())
+        return SparkyClient::tr("%1: not found").arg(name);
+    if (!f.open(QIODevice::ReadOnly))
+        return SparkyClient::tr("%1: found but not readable (%2)").arg(name, f.errorString());
+    f.close();
+    std::string info;
+    const std::string err = tlsHttpCheckPem(path.toUtf8().constData(), isKey, &info);
+    if (!err.empty())
+        return SparkyClient::tr("%1: ERROR %2").arg(name, QString::fromUtf8(err.c_str()));
+    return SparkyClient::tr("%1: OK (%2)").arg(name, QString::fromUtf8(info.c_str()));
+}
+
+void SparkyClient::checkCertFiles()
+{
+    const QString dir = HttpReply::clientCertDir();
+    QStringList lines;
+    lines << tr("Certificate files in %1:").arg(dir);
+    if (!QDir(dir).exists()) {
+        if (!QDir(dir.section('/', 0, -2)).exists())
+            lines << tr("FitBerry cannot see the shared Documents folder. Allow \"Shared Files\" for "
+                        "FitBerry (Settings > Security and Privacy > Application Permissions), then "
+                        "restart FitBerry.");
+        else
+            lines << tr("The folder Documents/FitBerry does not exist (optional; only needed for a "
+                        "private server CA or a client certificate).");
+    } else {
+        lines << fileStatus("ca.pem", false);
+        lines << fileStatus("client.pem", false);
+        lines << fileStatus("client.key", true);
+    }
+    lines << (HttpReply::hasServerCa() ? tr("Own server CA: in use.") : tr("Own server CA: not used."));
+    lines << (HttpReply::hasClientCert() ? tr("Client certificate: in use.")
+                                         : tr("Client certificate: not used (needs client.pem and client.key)."));
+    m_certText = lines.join("\n");
+    emit settingsChanged();
 }
 
 QString SparkyClient::dateText() const
@@ -62,7 +102,7 @@ void SparkyClient::saveSettings(const QString &url, const QString &apiKey, const
     if (!apiKey.trimmed().isEmpty())
         m_settings.setValue("server/apiKey", apiKey.trimmed());
     m_settings.sync();
-    emit settingsChanged();
+    checkCertFiles();
     reload();
 }
 

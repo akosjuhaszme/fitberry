@@ -42,6 +42,8 @@ public:
     QString totalText() const { return m_totalText; }
     QVariantList entries() const { return m_entries; }
     QString clientCertText() const;
+    // Re-reads Documents/FitBerry (ca.pem, client.pem, client.key) into clientCertText.
+    Q_INVOKABLE void checkCertFiles();
     QVariantList foods() const { return m_foods; }
     Q_INVOKABLE void searchFoods(const QString &text);
     QVariantList mealTypes() const { return m_mealTypes; }
@@ -86,6 +88,7 @@ private:
     void setStatus(const QString &s);
 
     bool m_tlsReady;
+    QString m_certText;
     QSettings m_settings;
     QDate m_date;
     bool m_busy;
