@@ -604,6 +604,68 @@ void SparkyClient::onOnlineReply()
     rebuildFoods();
 }
 
+// Barcode from the camera: GET /api/v2/foods/barcode/{digits} answers
+// {source, food}; a food with an id is already in the library.
+void SparkyClient::lookupBarcode(const QString &code)
+{
+    QString digits;
+    for (int i = 0; i < code.size(); ++i)
+        if (code.at(i).isDigit())
+            digits += code.at(i);
+    if (!configured() || digits.size() < 8 || digits.size() > 14) {
+        setStatus(tr("Not a food barcode: %1").arg(code));
+        return;
+    }
+    ++m_searchSeq;
+    m_searchTerm = digits;
+    m_localFoods.clear();
+    m_onlineFoods.clear();
+    m_onlineRaw.clear();
+    m_localError.clear();
+    m_onlineError.clear();
+    m_localDone = false;
+    m_onlineDone = true;
+    rebuildFoods();
+    HttpReply *reply = get("/api/v2/foods/barcode/" + digits);
+    reply->setProperty("seq", m_searchSeq);
+    connect(reply, SIGNAL(finished()), this, SLOT(onBarcodeReply()));
+}
+
+void SparkyClient::onBarcodeReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (reply->property("seq").toInt() != m_searchSeq)
+        return;
+    m_localDone = true;
+    if (!reply->ok() || reply->status() != 200) {
+        m_localError = tr("barcode %1: %2 (HTTP %3)").arg(m_searchTerm, reply->errorString()).arg(reply->status());
+        rebuildFoods();
+        return;
+    }
+    bb::data::JsonDataAccess jda;
+    const QVariantMap answer = jda.loadFromBuffer(reply->body()).toMap();
+    const QVariantMap f = answer.value("food").toMap();
+    if (f.isEmpty()) {
+        rebuildFoods();
+        setStatus(tr("No food found for barcode %1.").arg(m_searchTerm));
+        return;
+    }
+    const bool inLibrary = !f.value("id").toString().isEmpty()
+                           && !f.value("default_variant").toMap().value("id").toString().isEmpty();
+    if (inLibrary) {
+        m_localFoods.append(foodItem(f, tr("barcode")));
+    } else {
+        QVariantMap item = foodItem(f, answer.value("source").toString());
+        item["foodId"] = QString();
+        m_onlineFoods.append(item);
+        m_onlineRaw.append(f);
+    }
+    rebuildFoods();
+}
+
 // Before typing: the user's recent and most used foods (GET /api/foods?limit=N).
 void SparkyClient::loadRecentFoods()
 {

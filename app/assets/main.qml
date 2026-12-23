@@ -10,6 +10,10 @@ NavigationPane {
             source: "asset:///SearchPage.qml"
         },
         ComponentDefinition {
+            id: scanPageDefinition
+            source: "asset:///ScanPage.qml"
+        },
+        ComponentDefinition {
             id: editOptionDefinition
             Option { }
         }

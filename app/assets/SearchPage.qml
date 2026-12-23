@@ -7,6 +7,17 @@ Page {
     titleBar: TitleBar {
         title: qsTr("Search food")
     }
+    actions: [
+        ActionItem {
+            title: qsTr("Scan barcode")
+            imageSource: "asset:///images/ic_barcode.png"
+            ActionBar.placement: ActionBarPlacement.OnBar
+            onTriggered: {
+                var page = scanPageDefinition.createObject();
+                nav.push(page);
+            }
+        }
+    ]
     attachedObjects: [
         ComponentDefinition {
             id: optionDefinition
