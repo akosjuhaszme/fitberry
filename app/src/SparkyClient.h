@@ -49,6 +49,8 @@ public:
     QVariantList mealTypes() const { return m_mealTypes; }
     Q_INVOKABLE void loadMealTypes();
     // Logs into the day shown on the diary page.
+    // Logs search result foods[index]; an online result is saved to the library first.
+    Q_INVOKABLE void logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit);
     Q_INVOKABLE void logFood(const QString &foodId, const QString &variantId,
                              const QString &mealTypeId, double quantity, const QString &unit);
     // Deletes one diary entry (id from entries[i].id), then reloads the day.
@@ -77,6 +79,9 @@ Q_SIGNALS:
 private Q_SLOTS:
     void onDiaryReply();
     void onFoodsReply();
+    void onProvidersReply();
+    void onOnlineReply();
+    void onSaveFoodReply();
     void onMealTypesReply();
     void onLogReply();
     void onDeleteReply();
@@ -96,6 +101,24 @@ private:
     QString m_totalText;
     QVariantList m_entries;
     QVariantList m_foods;
+    void searchOnline();
+    void rebuildFoods();
+    int m_searchSeq;
+    QString m_searchTerm;
+    QVariantList m_localFoods;
+    QVariantList m_onlineFoods;
+    QVariantList m_onlineRaw;   // provider food per online item (invalid = already in library)
+    QString m_localError;
+    QString m_onlineError;
+    bool m_localDone;
+    bool m_onlineDone;
+    bool m_providersLoaded;
+    QString m_providerId;
+    QString m_providerType;
+    QString m_providerName;
+    QString m_pendingMeal;
+    double m_pendingQuantity;
+    QString m_pendingUnit;
     QVariantList m_mealTypes;
 };
 
