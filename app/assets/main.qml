@@ -16,6 +16,10 @@ NavigationPane {
         ComponentDefinition {
             id: editOptionDefinition
             Option { }
+        },
+        ComponentDefinition {
+            id: aboutPageDefinition
+            source: "asset:///AboutPage.qml"
         }
     ]
 
@@ -65,6 +69,11 @@ NavigationPane {
                     _sparky.checkCertFiles();
                     settingsBox.visible = true;
                 }
+            },
+            ActionItem {
+                title: qsTr("About")
+                ActionBar.placement: ActionBarPlacement.InOverflow
+                onTriggered: nav.push(aboutPageDefinition.createObject())
             }
         ]
 
