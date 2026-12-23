@@ -374,6 +374,7 @@ void SparkyClient::addWater(int drinks)
     bb::data::JsonDataAccess jda;
     jda.saveToBuffer(QVariant(body), &json);
     HttpReply *reply = send("POST", serverUrl() + "/api/measurements/water-intake", json);
+    reply->setProperty("drinks", drinks);
     connect(reply, SIGNAL(finished()), this, SLOT(onAddWaterReply()));
 }
 
@@ -388,7 +389,11 @@ void SparkyClient::onAddWaterReply()
         setStatus(tr("Could not log water: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
         return;
     }
-    loadWater();
+    // A removal can also delete a linked food entry: refresh the whole day.
+    if (reply->property("drinks").toInt() < 0)
+        reload();
+    else
+        loadWater();
 }
 
 void SparkyClient::setBusy(bool b)
@@ -656,15 +661,20 @@ void SparkyClient::onRecentReply()
 }
 
 // Changes quantity and/or meal of a diary entry (PUT /api/food-entries/{id}).
+// Only changed fields are sent: a meal-only change keeps the entry's stored
+// nutrition; a new quantity makes the server recalculate from the food's
+// current values (as the web app does). quantity <= 0 / empty meal = unchanged.
 void SparkyClient::updateEntry(const QString &entryId, double quantity, const QString &unit,
                                const QString &mealTypeId)
 {
-    if (!configured() || entryId.isEmpty() || quantity <= 0.0)
+    if (!configured() || entryId.isEmpty() || (quantity <= 0.0 && mealTypeId.isEmpty()))
         return;
     QVariantMap body;
-    body["quantity"] = quantity;
-    if (!unit.isEmpty())
-        body["unit"] = unit;
+    if (quantity > 0.0) {
+        body["quantity"] = quantity;
+        if (!unit.isEmpty())
+            body["unit"] = unit;
+    }
     if (!mealTypeId.isEmpty())
         body["meal_type_id"] = mealTypeId;
     QByteArray json;
