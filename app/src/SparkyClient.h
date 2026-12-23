@@ -45,6 +45,8 @@ public:
     // Logs into the day shown on the diary page.
     Q_INVOKABLE void logFood(const QString &foodId, const QString &variantId,
                              const QString &mealTypeId, double quantity, const QString &unit);
+    // Deletes one diary entry (id from entries[i].id), then reloads the day.
+    Q_INVOKABLE void deleteEntry(const QString &entryId);
 
     // url like "https://sparky.example.com" (no trailing slash needed); key from
     // SparkyFitness web: Settings > API keys. An empty key keeps the saved one.
@@ -69,6 +71,7 @@ private Q_SLOTS:
     void onFoodsReply();
     void onMealTypesReply();
     void onLogReply();
+    void onDeleteReply();
 
 private:
     QNetworkReply *get(const QString &path);
