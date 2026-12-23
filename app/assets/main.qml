@@ -111,6 +111,30 @@ NavigationPane {
                 textStyle.base: SystemDefaults.TextStyles.TitleText
             }
             Label {
+                text: _sparky.macroText
+                visible: _sparky.macroText != ""
+                textStyle.base: SystemDefaults.TextStyles.SubtitleText
+            }
+            Container {
+                layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                visible: _sparky.configured
+                Label {
+                    text: _sparky.waterText != "" ? _sparky.waterText : qsTr("Water")
+                    verticalAlignment: VerticalAlignment.Center
+                    layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                }
+                Button {
+                    text: "−"
+                    preferredWidth: ui.du(9)
+                    onClicked: _sparky.addWater(-1)
+                }
+                Button {
+                    text: "+ " + _sparky.drinkText
+                    preferredWidth: ui.du(22)
+                    onClicked: _sparky.addWater(1)
+                }
+            }
+            Label {
                 text: _sparky.status
                 visible: _sparky.status != ""
                 multiline: true
@@ -126,12 +150,17 @@ NavigationPane {
                 }
                 listItemComponents: [
                     ListItemComponent {
+                        type: "header"
+                        Header {
+                            title: ListItemData.title
+                        }
+                    },
+                    ListItemComponent {
                         type: ""
                         StandardListItem {
                             id: entryItem
                             title: ListItemData.title
                             description: ListItemData.description
-                            status: ListItemData.meal
                             contextActions: [
                                 ActionSet {
                                     title: ListItemData.title
@@ -144,6 +173,9 @@ NavigationPane {
                         }
                     }
                 ]
+                function itemType(data, indexPath) {
+                    return data.header ? "header" : "";
+                }
                 function deleteEntry(entryId) {
                     _sparky.deleteEntry(entryId);
                 }

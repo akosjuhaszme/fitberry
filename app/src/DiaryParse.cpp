@@ -26,8 +26,12 @@ QList<DiaryEntry> parseDiary(const QVariant &json)
             e.name += " (" + brand + ")";
         e.quantity = m.value("quantity").toDouble();
         e.unit = m.value("unit").toString();
-        e.kcal = scaledValue(m.value("calories").toDouble(), e.quantity,
-                             m.value("serving_size").toDouble());
+        const double serving = m.value("serving_size").toDouble();
+        e.kcal = scaledValue(m.value("calories").toDouble(), e.quantity, serving);
+        e.protein = scaledValue(m.value("protein").toDouble(), e.quantity, serving);
+        e.carbs = scaledValue(m.value("carbs").toDouble(), e.quantity, serving);
+        e.fat = scaledValue(m.value("fat").toDouble(), e.quantity, serving);
+        e.mealTypeId = m.value("meal_type_id").toString();
         out.append(e);
     }
     return out;
