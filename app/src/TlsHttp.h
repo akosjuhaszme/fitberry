@@ -23,10 +23,13 @@ bool tlsHttpGlobalInit();
 // Blocking; call it from a worker thread. Calls are serialised internally.
 // method: "GET", "POST", "DELETE", ...
 // headers: full lines without CRLF, e.g. "x-api-key: abc". Content-Length is added for a body.
-// host: "example.com" or "example.com:8443".
+// host: "example.com" or "example.com:8443" or "203.0.113.5:9443" (where to connect).
+// tlsName: optional name for SNI, certificate verification and the Host header
+//          (e.g. "fitberry.internal" while connecting to an IP); empty = the host itself.
 // extraCaFile: optional PEM CA(s) trusted in addition to caFile (private server CA); empty = none.
 // certFile/keyFile: optional PEM client certificate + unencrypted PEM key (mTLS); empty = none.
 TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
+                             const std::string &tlsName,
                              const std::string &path, const std::vector<std::string> &headers,
                              const std::string &body, const std::string &caFile,
                              const std::string &extraCaFile,

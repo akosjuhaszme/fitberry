@@ -126,6 +126,7 @@ bool tlsHttpGlobalInit()
 }
 
 TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
+                             const std::string &tlsName,
                              const std::string &path, const std::vector<std::string> &headers,
                              const std::string &body, const std::string &caFile,
                              const std::string &extraCaFile,
@@ -193,7 +194,8 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         }
         ret = mbedtls_ssl_setup(&ssl, &conf);
         if (ret != 0) { r.error = mbedErr("setup", ret); break; }
-        ret = mbedtls_ssl_set_hostname(&ssl, name.c_str()); // SNI + name check
+        // SNI + certificate name check (DNS name or IP SAN).
+        ret = mbedtls_ssl_set_hostname(&ssl, tlsName.empty() ? name.c_str() : tlsName.c_str());
         if (ret != 0) { r.error = mbedErr("hostname", ret); break; }
         mbedtls_ssl_set_bio(&ssl, &net, mbedtls_net_send, 0, mbedtls_net_recv_timeout);
 
@@ -209,7 +211,9 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         }
         r.tlsInfo = std::string(mbedtls_ssl_get_version(&ssl)) + " " + mbedtls_ssl_get_ciphersuite(&ssl);
 
-        std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n";
+        const std::string hostHeader = tlsName.empty() ? host
+            : (colon == std::string::npos ? tlsName : tlsName + host.substr(colon));
+        std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + hostHeader + "\r\n";
         for (size_t i = 0; i < headers.size(); ++i)
             req += headers[i] + "\r\n";
         if (!body.empty() || method == "POST" || method == "PUT") {

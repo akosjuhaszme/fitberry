@@ -15,6 +15,7 @@ class SparkyClient : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY settingsChanged)
+    Q_PROPERTY(QString serverName READ serverName NOTIFY settingsChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY settingsChanged)
     // Optional client certificate (mTLS) status line for the settings box.
     Q_PROPERTY(QString clientCertText READ clientCertText NOTIFY settingsChanged)
@@ -33,6 +34,7 @@ public:
     explicit SparkyClient(QObject *parent = 0);
 
     QString serverUrl() const;
+    QString serverName() const;
     bool configured() const;
     bool busy() const { return m_busy; }
     QString status() const { return m_status; }
@@ -52,7 +54,9 @@ public:
 
     // url like "https://sparky.example.com" (no trailing slash needed); key from
     // SparkyFitness web: Settings > API keys. An empty key keeps the saved one.
-    Q_INVOKABLE void saveSettings(const QString &url, const QString &apiKey);
+    // serverName: optional TLS name (SNI + certificate check) when url's host is an IP,
+    // e.g. "fitberry.internal" for a private gateway; empty = use the url's host.
+    Q_INVOKABLE void saveSettings(const QString &url, const QString &apiKey, const QString &serverName);
     Q_INVOKABLE void forgetKey();
     Q_INVOKABLE void loadToday();
     Q_INVOKABLE void loadPrevDay();

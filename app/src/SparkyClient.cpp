@@ -45,8 +45,14 @@ QString SparkyClient::dateText() const
     return m_date.toString("yyyy-MM-dd");
 }
 
-void SparkyClient::saveSettings(const QString &url, const QString &apiKey)
+QString SparkyClient::serverName() const
 {
+    return m_settings.value("server/serverName").toString();
+}
+
+void SparkyClient::saveSettings(const QString &url, const QString &apiKey, const QString &serverName)
+{
+    m_settings.setValue("server/serverName", serverName.trimmed());
     QString u = url.trimmed();
     while (u.endsWith('/'))
         u.chop(1);
@@ -95,7 +101,7 @@ HttpReply *SparkyClient::send(const QByteArray &method, const QString &url, cons
     headers << "User-Agent: FitBerry/0.0 (BlackBerry 10)";
     if (!body.isEmpty())
         headers << "Content-Type: application/json";
-    return new HttpReply(method, url, headers, body, this);
+    return new HttpReply(method, url, serverName(), headers, body, this);
 }
 
 HttpReply *SparkyClient::get(const QString &path)

@@ -15,8 +15,9 @@ class HttpReply : public QObject
 {
     Q_OBJECT
 public:
-    HttpReply(const QByteArray &method, const QString &url, const QList<QByteArray> &headers,
-              const QByteArray &body, QObject *parent);
+    // tlsName: optional server name for SNI/verification when url's host is an IP (else empty).
+    HttpReply(const QByteArray &method, const QString &url, const QString &tlsName,
+              const QList<QByteArray> &headers, const QByteArray &body, QObject *parent);
 
     bool ok() const;            // TLS/network fine (any HTTP status)
     int status() const;         // HTTP status, 0 if none
