@@ -22,6 +22,10 @@ SparkyClient::SparkyClient(QObject *parent)
     , m_onlineDone(true)
     , m_providersLoaded(false)
     , m_pendingQuantity(0.0)
+    , m_containerId(0)
+    , m_containersAsked(false)
+    , m_waterMl(0.0)
+    , m_waterKnown(false)
 {
     checkCertFiles();
 }
@@ -169,6 +173,23 @@ void SparkyClient::reload()
     setStatus(tr("Loading…"));
     HttpReply *reply = get("/api/food-entries/range/" + d + "/" + d);
     connect(reply, SIGNAL(finished()), this, SLOT(onDiaryReply()));
+    // Daily goals and water for the same day; meal order and the water glass once.
+    HttpReply *goals = get("/api/goals/for-date?date=" + d);
+    connect(goals, SIGNAL(finished()), this, SLOT(onGoalsReply()));
+    loadWater();
+    if (m_mealTypes.isEmpty())
+        loadMealTypes();
+    if (m_containerId == 0 && !m_containersAsked) {
+        m_containersAsked = true;
+        HttpReply *c = get("/api/water-containers");
+        connect(c, SIGNAL(finished()), this, SLOT(onContainersReply()));
+    }
+}
+
+void SparkyClient::loadWater()
+{
+    HttpReply *w = get("/api/measurements/water-intake/" + m_date.toString("yyyy-MM-dd"));
+    connect(w, SIGNAL(finished()), this, SLOT(onWaterReply()));
 }
 
 void SparkyClient::onDiaryReply()
@@ -192,22 +213,182 @@ void SparkyClient::onDiaryReply()
         setStatus(tr("The server sent an answer FitBerry cannot read."));
         return;
     }
-    const QList<DiaryEntry> list = parseDiary(json);
-    double total = 0.0;
-    m_entries.clear();
-    for (int i = 0; i < list.size(); ++i) {
-        const DiaryEntry &e = list.at(i);
-        total += e.kcal;
-        QVariantMap item;
-        item["title"] = e.name;
-        item["description"] = QString::number(e.quantity) + " " + e.unit + " · " + kcalText(e.kcal);
-        item["meal"] = e.mealType;
-        item["id"] = e.id;
-        m_entries.append(item);
+    m_diary = parseDiary(json);
+    buildEntries();
+    setStatus(m_diary.isEmpty() ? tr("Nothing logged on this day.") : QString());
+}
+
+// Entries grouped by meal (meal-type order from the server), each group led by a
+// header item {header: true, title}. Totals and the goal/macro lines are set here.
+void SparkyClient::buildEntries()
+{
+    QStringList order;
+    for (int i = 0; i < m_mealTypes.size(); ++i)
+        order << m_mealTypes.at(i).toMap().value("name").toString().toLower();
+    QStringList meals;
+    for (int i = 0; i < m_diary.size(); ++i) {
+        const QString meal = m_diary.at(i).mealType;
+        if (!meals.contains(meal))
+            meals << meal;
     }
-    m_totalText = kcalText(total);
-    setStatus(list.isEmpty() ? tr("Nothing logged on this day.") : QString());
+    // Known meals in server order, then any others in the order they appear.
+    QStringList sortedMeals;
+    for (int i = 0; i < order.size(); ++i)
+        for (int j = 0; j < meals.size(); ++j)
+            if (meals.at(j).toLower() == order.at(i) && !sortedMeals.contains(meals.at(j)))
+                sortedMeals << meals.at(j);
+    for (int j = 0; j < meals.size(); ++j)
+        if (!sortedMeals.contains(meals.at(j)))
+            sortedMeals << meals.at(j);
+
+    m_entries.clear();
+    double kcal = 0.0, protein = 0.0, carbs = 0.0, fat = 0.0;
+    for (int g = 0; g < sortedMeals.size(); ++g) {
+        double mealKcal = 0.0;
+        QVariantList items;
+        for (int i = 0; i < m_diary.size(); ++i) {
+            const DiaryEntry &e = m_diary.at(i);
+            if (e.mealType != sortedMeals.at(g))
+                continue;
+            mealKcal += e.kcal;
+            kcal += e.kcal;
+            protein += e.protein;
+            carbs += e.carbs;
+            fat += e.fat;
+            QVariantMap item;
+            item["title"] = e.name;
+            item["description"] = QString::number(e.quantity) + " " + e.unit + " · " + kcalText(e.kcal);
+            item["meal"] = e.mealType;
+            item["mealTypeId"] = e.mealTypeId;
+            item["quantity"] = e.quantity;
+            item["unit"] = e.unit;
+            item["id"] = e.id;
+            items.append(item);
+        }
+        QString name = sortedMeals.at(g);
+        if (!name.isEmpty())
+            name[0] = name.at(0).toUpper();
+        QVariantMap header;
+        header["header"] = true;
+        header["title"] = name + " · " + kcalText(mealKcal);
+        m_entries.append(header);
+        m_entries << items;
+    }
+    const double kcalGoal = m_goals.value("calories").toDouble();
+    m_totalText = kcalGoal > 0 ? kcalText(kcal) + " / " + kcalText(kcalGoal) : kcalText(kcal);
+    m_macroText = tr("Protein %1 · Carbs %2 · Fat %3")
+                      .arg(gramsText(protein, m_goals.value("protein").toDouble()),
+                           gramsText(carbs, m_goals.value("carbs").toDouble()),
+                           gramsText(fat, m_goals.value("fat").toDouble()));
     emit diaryChanged();
+}
+
+QString SparkyClient::gramsText(double value, double goal)
+{
+    QString t = QString::number(qRound(value));
+    if (goal > 0)
+        t += "/" + QString::number(qRound(goal));
+    return t + " g";
+}
+
+void SparkyClient::onGoalsReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (!reply->ok() || reply->status() != 200)
+        return; // goals are optional; totals still show
+    bb::data::JsonDataAccess jda;
+    const QVariant json = jda.loadFromBuffer(reply->body());
+    if (jda.hasError())
+        return;
+    // Single day: an object; with end_date the server answers a list.
+    m_goals = json.type() == QVariant::List ? json.toList().value(0).toMap() : json.toMap();
+    buildEntries();
+    updateWaterText();
+}
+
+void SparkyClient::onContainersReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (!reply->ok() || reply->status() != 200)
+        return; // the server falls back to 250 ml per drink
+    bb::data::JsonDataAccess jda;
+    const QVariantList list = jda.loadFromBuffer(reply->body()).toList();
+    for (int i = 0; i < list.size(); ++i) {
+        const QVariantMap c = list.at(i).toMap();
+        if (i == 0 || c.value("is_primary").toBool()) {
+            m_containerId = c.value("id").toInt();
+            const double servings = qMax(1.0, c.value("servings_per_container").toDouble());
+            m_drinkText = QString::number(qRound(c.value("volume").toDouble() / servings)) + " "
+                          + c.value("unit").toString();
+            if (c.value("is_primary").toBool())
+                break;
+        }
+    }
+    updateWaterText();
+}
+
+void SparkyClient::onWaterReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (!reply->ok() || reply->status() != 200) {
+        m_waterText = tr("Water: not available (HTTP %1)").arg(reply->status());
+        emit waterChanged();
+        return;
+    }
+    bb::data::JsonDataAccess jda;
+    const QVariantMap w = jda.loadFromBuffer(reply->body()).toMap();
+    m_waterMl = w.value("water_ml").toDouble();
+    m_waterKnown = true;
+    updateWaterText();
+}
+
+void SparkyClient::updateWaterText()
+{
+    if (!m_waterKnown)
+        return;
+    const double goal = m_goals.value("water_goal_ml").toDouble();
+    m_waterText = tr("Water: %1 ml").arg(qRound(m_waterMl));
+    if (goal > 0)
+        m_waterText += tr(" of %1 ml").arg(qRound(goal));
+    emit waterChanged();
+}
+
+void SparkyClient::addWater(int drinks)
+{
+    if (!configured() || drinks == 0)
+        return;
+    QVariantMap body;
+    body["entry_date"] = m_date.toString("yyyy-MM-dd");
+    body["change_drinks"] = drinks;
+    body["container_id"] = m_containerId > 0 ? QVariant(m_containerId) : QVariant();
+    QByteArray json;
+    bb::data::JsonDataAccess jda;
+    jda.saveToBuffer(QVariant(body), &json);
+    HttpReply *reply = send("POST", serverUrl() + "/api/measurements/water-intake", json);
+    connect(reply, SIGNAL(finished()), this, SLOT(onAddWaterReply()));
+}
+
+void SparkyClient::onAddWaterReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    const int status = reply->status();
+    if (!reply->ok() || (status != 200 && status != 201)) {
+        setStatus(tr("Could not log water: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        return;
+    }
+    loadWater();
 }
 
 void SparkyClient::setBusy(bool b)
@@ -559,6 +740,8 @@ void SparkyClient::onMealTypesReply()
     }
     m_mealTypes = sorted;
     emit mealTypesChanged();
+    if (!m_diary.isEmpty())
+        buildEntries();
 }
 
 void SparkyClient::logFood(const QString &foodId, const QString &variantId,

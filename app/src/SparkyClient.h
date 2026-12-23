@@ -7,6 +7,9 @@
 #include <QSettings>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
+
+#include "DiaryParse.h"
 
 class HttpReply;
 
@@ -25,6 +28,11 @@ class SparkyClient : public QObject
     Q_PROPERTY(QString totalText READ totalText NOTIFY diaryChanged)
     // Each item: { id, title, description, meal }
     Q_PROPERTY(QVariantList entries READ entries NOTIFY diaryChanged)
+    // "Protein 50/120 g · Carbs ... · Fat ..." (goal part only when a goal is set)
+    Q_PROPERTY(QString macroText READ macroText NOTIFY diaryChanged)
+    // "Water: 750 ml of 2500 ml"; drinkText = one drink of the primary container, e.g. "250 ml"
+    Q_PROPERTY(QString waterText READ waterText NOTIFY waterChanged)
+    Q_PROPERTY(QString drinkText READ drinkText NOTIFY waterChanged)
     // Search results. Each item: { title, description, foodId, variantId }
     Q_PROPERTY(QVariantList foods READ foods NOTIFY foodsChanged)
     // Visible meal types, sorted. Each item: { id, name }
@@ -41,6 +49,11 @@ public:
     QString dateText() const;
     QString totalText() const { return m_totalText; }
     QVariantList entries() const { return m_entries; }
+    QString macroText() const { return m_macroText; }
+    QString waterText() const { return m_waterText; }
+    QString drinkText() const { return m_drinkText.isEmpty() ? QString::fromLatin1("250 ml") : m_drinkText; }
+    // +1 / -1 drink of the primary water container on the shown day.
+    Q_INVOKABLE void addWater(int drinks);
     QString clientCertText() const;
     // Re-reads Documents/FitBerry (ca.pem, client.pem, client.key) into clientCertText.
     Q_INVOKABLE void checkCertFiles();
@@ -73,12 +86,17 @@ Q_SIGNALS:
     void statusChanged();
     void diaryChanged();
     void foodsChanged();
+    void waterChanged();
     void mealTypesChanged();
     void foodLogged();
 
 private Q_SLOTS:
     void onDiaryReply();
     void onFoodsReply();
+    void onGoalsReply();
+    void onContainersReply();
+    void onWaterReply();
+    void onAddWaterReply();
     void onProvidersReply();
     void onOnlineReply();
     void onSaveFoodReply();
@@ -101,6 +119,19 @@ private:
     QString m_totalText;
     QVariantList m_entries;
     QVariantList m_foods;
+    void buildEntries();
+    void loadWater();
+    void updateWaterText();
+    static QString gramsText(double value, double goal);
+    QList<DiaryEntry> m_diary;
+    QVariantMap m_goals;
+    QString m_macroText;
+    QString m_waterText;
+    QString m_drinkText;
+    int m_containerId;
+    bool m_containersAsked;
+    double m_waterMl;
+    bool m_waterKnown;
     void searchOnline();
     void rebuildFoods();
     int m_searchSeq;

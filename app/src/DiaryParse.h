@@ -14,6 +14,10 @@ struct DiaryEntry {
     double quantity;
     QString unit;
     double kcal;        // calories scaled by quantity / serving_size
+    double protein;     // grams, scaled the same way
+    double carbs;
+    double fat;
+    QString mealTypeId;
 };
 
 // The server stores nutrients per serving_size; the eaten amount is quantity.
