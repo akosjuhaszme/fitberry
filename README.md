@@ -4,12 +4,39 @@ Native BlackBerry 10 (Cascades) client for a **self-hosted [SparkyFitness](https
 
 FitBerry only talks to the SparkyFitness HTTP API (with an API key, header `x-api-key`); it contains no SparkyFitness code.
 
-Status: **0.0.1 alpha** — shows the food diary of a day (previous/next day, kcal total). Next: food search and logging.
+Status: **0.0.3 alpha** — food diary of a day (previous/next day, kcal total), food search, logging a food, deleting an entry. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
 
 Requires a rooted BlackBerry 10 phone with Development Mode to sideload the unsigned `.bar` from the CI artifact `fitberry-dev-bar`.
 
 ## Setup on the phone
 1. In the SparkyFitness web app create an API key (Settings > API keys).
 2. Open FitBerry, enter your server address (e.g. `https://sparky.example.com`) and the key, tap Save.
+
+## Reaching your server
+FitBerry needs an `https://` address it can reach from the phone.
+
+- **Public HTTPS** (e.g. a reverse proxy with Let's Encrypt, Cloudflare Tunnel or Tailscale Funnel): enter the URL. Only SparkyFitness's own login/API key protects it.
+- **Only your own devices (client certificate, mTLS):** put a reverse proxy in front of SparkyFitness that requires a client certificate signed by your own CA, and give FitBerry that certificate.
+
+Make a CA and a client certificate (ECDSA P-256; keep `ca.key` off the phone):
+```bash
+mkdir -p ~/fitberry-ca && cd ~/fitberry-ca && umask 077
+openssl ecparam -name prime256v1 -genkey -noout -out ca.key
+openssl req -x509 -new -key ca.key -sha256 -days 3650 -subj "/CN=FitBerry Client CA" -out ca.pem
+openssl ecparam -name prime256v1 -genkey -noout -out client.key
+openssl req -new -key client.key -subj "/CN=my-passport" -out client.csr
+printf "extendedKeyUsage=clientAuth\nkeyUsage=digitalSignature\n" > client.ext
+openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial -sha256 -days 730 -extfile client.ext -out client.pem
+```
+nginx (inside your `server { listen 443 ssl; ... }` for the API host):
+```nginx
+ssl_client_certificate /etc/fitberry/ca.pem;
+ssl_verify_client on;
+location /api/ { proxy_pass http://127.0.0.1:3004; }
+location / { return 404; }
+```
+Caddy: `tls { client_auth { mode require_and_verify  trusted_ca_cert_file /etc/fitberry/ca.pem } }`.
+
+On the phone, copy `client.pem` and `client.key` (PEM, key **unencrypted**; not .p12) into `Documents/FitBerry/` (`/accounts/1000/shared/documents/FitBerry/`), then open FitBerry's settings and tap Save: the settings box shows whether the certificate is in use. FitBerry never copies or logs the key. Without the files it connects without a client certificate.
 
 License: MIT.

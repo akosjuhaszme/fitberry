@@ -16,6 +16,8 @@ class SparkyClient : public QObject
     Q_OBJECT
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY settingsChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY settingsChanged)
+    // Optional client certificate (mTLS) status line for the settings box.
+    Q_PROPERTY(QString clientCertText READ clientCertText NOTIFY settingsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY diaryChanged)
@@ -37,6 +39,7 @@ public:
     QString dateText() const;
     QString totalText() const { return m_totalText; }
     QVariantList entries() const { return m_entries; }
+    QString clientCertText() const;
     QVariantList foods() const { return m_foods; }
     Q_INVOKABLE void searchFoods(const QString &text);
     QVariantList mealTypes() const { return m_mealTypes; }

@@ -27,6 +27,14 @@ bool SparkyClient::configured() const
     return !serverUrl().isEmpty() && !m_settings.value("server/apiKey").toString().isEmpty();
 }
 
+QString SparkyClient::clientCertText() const
+{
+    if (HttpReply::hasClientCert())
+        return tr("Client certificate: in use (Documents/FitBerry/client.pem + client.key).");
+    return tr("Client certificate: none (optional; for servers that require one, put client.pem "
+              "and client.key into Documents/FitBerry).");
+}
+
 QString SparkyClient::dateText() const
 {
     if (m_date == QDate::currentDate())

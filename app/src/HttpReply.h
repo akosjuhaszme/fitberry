@@ -24,6 +24,10 @@ public:
     QString errorString() const;
     QString tlsInfo() const;
 
+    // Optional mTLS: client.pem + client.key (unencrypted PEM) in this folder.
+    static QString clientCertDir();
+    static bool hasClientCert();
+
 Q_SIGNALS:
     void finished();
 

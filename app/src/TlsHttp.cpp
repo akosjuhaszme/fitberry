@@ -10,6 +10,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
+#include <mbedtls/pk.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
@@ -102,6 +103,18 @@ bool parseResponse(const std::string &raw, TlsHttpResult *r)
     return true;
 }
 
+// A fatal alert from the server during/just after the handshake usually means it
+// wants a (valid) client certificate. TLS 1.3 servers send it after our Finished,
+// so it can also show up on the first read.
+std::string alertErr(const char *what, int code, bool haveCert)
+{
+    if (code != MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE)
+        return mbedErr(what, code);
+    return haveCert ? "the server refused the client certificate (" + mbedErr(what, code) + ")"
+                    : "the server asks for a client certificate: put client.pem and client.key "
+                      "into the FitBerry folder in Documents (" + mbedErr(what, code) + ")";
+}
+
 // Mbed TLS is built without MBEDTLS_THREADING_C, so requests are serialised.
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -114,7 +127,8 @@ bool tlsHttpGlobalInit()
 
 TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                              const std::string &path, const std::vector<std::string> &headers,
-                             const std::string &body, const std::string &caFile, int timeoutMs)
+                             const std::string &body, const std::string &caFile,
+                             const std::string &certFile, const std::string &keyFile, int timeoutMs)
 {
     pthread_mutex_lock(&g_lock);
     TlsHttpResult r;
@@ -122,12 +136,17 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config conf;
     mbedtls_x509_crt ca;
+    mbedtls_x509_crt own;
+    mbedtls_pk_context ownKey;
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context drbg;
     mbedtls_net_init(&net);
     mbedtls_ssl_init(&ssl);
     mbedtls_ssl_config_init(&conf);
     mbedtls_x509_crt_init(&ca);
+    mbedtls_x509_crt_init(&own);
+    mbedtls_pk_init(&ownKey);
+    const bool haveCert = !certFile.empty() && !keyFile.empty();
     mbedtls_entropy_init(&entropy);
     mbedtls_ctr_drbg_init(&drbg);
 
@@ -156,6 +175,15 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         mbedtls_ssl_conf_ca_chain(&conf, &ca, 0);
         mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
         mbedtls_ssl_conf_read_timeout(&conf, (uint32_t)timeoutMs);
+        if (haveCert) {
+            // Never log or copy the key; only the error code is reported.
+            ret = mbedtls_x509_crt_parse_file(&own, certFile.c_str());
+            if (ret != 0) { r.error = mbedErr("client certificate", ret); break; }
+            ret = mbedtls_pk_parse_keyfile(&ownKey, keyFile.c_str(), 0, mbedtls_ctr_drbg_random, &drbg);
+            if (ret != 0) { r.error = mbedErr("client key (must be unencrypted PEM)", ret); break; }
+            ret = mbedtls_ssl_conf_own_cert(&conf, &own, &ownKey);
+            if (ret != 0) { r.error = mbedErr("client certificate", ret); break; }
+        }
         ret = mbedtls_ssl_setup(&ssl, &conf);
         if (ret != 0) { r.error = mbedErr("setup", ret); break; }
         ret = mbedtls_ssl_set_hostname(&ssl, name.c_str()); // SNI + name check
@@ -169,7 +197,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         if (ret != 0) {
             const unsigned flags = mbedtls_ssl_get_verify_result(&ssl);
             r.error = (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED && flags)
-                          ? verifyErr(flags) : mbedErr("TLS handshake", ret);
+                          ? verifyErr(flags) : alertErr("TLS handshake", ret, haveCert);
             break;
         }
         r.tlsInfo = std::string(mbedtls_ssl_get_version(&ssl)) + " " + mbedtls_ssl_get_ciphersuite(&ssl);
@@ -209,7 +237,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
             if (ret < 0) {
                 // Some servers just drop the TCP connection after the body.
                 if (raw.empty() || ret != MBEDTLS_ERR_NET_CONN_RESET)
-                    r.error = mbedErr("read", ret);
+                    r.error = raw.empty() ? alertErr("read", ret, haveCert) : mbedErr("read", ret);
                 break;
             }
             raw.append((const char *)buf, size_t(ret));
@@ -225,6 +253,8 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
     mbedtls_ssl_free(&ssl);
     mbedtls_ssl_config_free(&conf);
     mbedtls_x509_crt_free(&ca);
+    mbedtls_x509_crt_free(&own);
+    mbedtls_pk_free(&ownKey);
     mbedtls_ctr_drbg_free(&drbg);
     mbedtls_entropy_free(&entropy);
     pthread_mutex_unlock(&g_lock);

@@ -24,8 +24,10 @@ bool tlsHttpGlobalInit();
 // method: "GET", "POST", "DELETE", ...
 // headers: full lines without CRLF, e.g. "x-api-key: abc". Content-Length is added for a body.
 // host: "example.com" or "example.com:8443".
+// certFile/keyFile: optional PEM client certificate + unencrypted PEM key (mTLS); empty = none.
 TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                              const std::string &path, const std::vector<std::string> &headers,
-                             const std::string &body, const std::string &caFile, int timeoutMs);
+                             const std::string &body, const std::string &caFile,
+                             const std::string &certFile, const std::string &keyFile, int timeoutMs);
 
 #endif

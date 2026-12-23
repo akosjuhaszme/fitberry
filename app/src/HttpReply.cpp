@@ -1,16 +1,32 @@
 // SPDX-License-Identifier: MIT
 #include "HttpReply.h"
 
+#include <QFile>
 #include <QUrl>
 #include <QtCore/QtConcurrentRun>
 
 static const char *kCaFile = "app/native/assets/cacert.pem";
 
+QString HttpReply::clientCertDir()
+{
+    return QString::fromLatin1("/accounts/1000/shared/documents/FitBerry");
+}
+
+bool HttpReply::hasClientCert()
+{
+    return QFile::exists(clientCertDir() + "/client.pem") && QFile::exists(clientCertDir() + "/client.key");
+}
+
 static TlsHttpResult runRequest(const std::string &method, const std::string &host,
                                 const std::string &path, const std::vector<std::string> &headers,
                                 const std::string &body)
 {
-    return tlsHttpRequest(method, host, path, headers, body, kCaFile, 30000);
+    std::string cert, key;
+    if (HttpReply::hasClientCert()) {
+        cert = (HttpReply::clientCertDir() + "/client.pem").toUtf8().constData();
+        key = (HttpReply::clientCertDir() + "/client.key").toUtf8().constData();
+    }
+    return tlsHttpRequest(method, host, path, headers, body, kCaFile, cert, key, 30000);
 }
 
 HttpReply::HttpReply(const QByteArray &method, const QString &url, const QList<QByteArray> &headers,
