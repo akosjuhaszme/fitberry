@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT
+#ifndef HTTPREPLY_H
+#define HTTPREPLY_H
+
+#include "TlsHttp.h"
+
+#include <QByteArray>
+#include <QObject>
+#include <QString>
+#include <QtCore/QFutureWatcher>
+
+// One HTTPS request run on a worker thread through TlsHttp; emits finished()
+// on the main thread. Replaces QNetworkReply in SparkyClient.
+class HttpReply : public QObject
+{
+    Q_OBJECT
+public:
+    HttpReply(const QByteArray &method, const QString &url, const QList<QByteArray> &headers,
+              const QByteArray &body, QObject *parent);
+
+    bool ok() const;            // TLS/network fine (any HTTP status)
+    int status() const;         // HTTP status, 0 if none
+    QByteArray body() const;
+    QString errorString() const;
+    QString tlsInfo() const;
+
+Q_SIGNALS:
+    void finished();
+
+private Q_SLOTS:
+    void onDone();
+
+private:
+    QFutureWatcher<TlsHttpResult> m_watcher;
+    TlsHttpResult m_result;
+};
+
+#endif

@@ -19,6 +19,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: QML lint (Cascades / Qt 4.8)
         run: bash .github/scripts/qml-lint.sh
+      - name: Fetch Mbed TLS (Apache-2.0, pinned; keep the tag in step with fetch-mbedtls.sh)
+        uses: actions/checkout@v4
+        with:
+          repository: Mbed-TLS/mbedtls
+          ref: v3.6.8
+          path: app/3rdparty/mbedtls
+          submodules: false
+          persist-credentials: false
+      - name: Bundle third-party license
+        run: bash .github/scripts/fetch-mbedtls.sh
       - name: Build and package unsigned dev .bar
         env:
           BB10_CONFIGURATION: Device-CMake
