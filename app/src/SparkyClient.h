@@ -63,6 +63,10 @@ public:
     Q_INVOKABLE void loadMealTypes();
     // Logs into the day shown on the diary page.
     // Logs search result foods[index]; an online result is saved to the library first.
+    // Fills foods with recent and frequent foods (search page before typing).
+    Q_INVOKABLE void loadRecentFoods();
+    Q_INVOKABLE void updateEntry(const QString &entryId, double quantity, const QString &unit,
+                                 const QString &mealTypeId);
     Q_INVOKABLE void logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit);
     Q_INVOKABLE void logFood(const QString &foodId, const QString &variantId,
                              const QString &mealTypeId, double quantity, const QString &unit);
@@ -94,6 +98,8 @@ private Q_SLOTS:
     void onDiaryReply();
     void onFoodsReply();
     void onGoalsReply();
+    void onRecentReply();
+    void onUpdateEntryReply();
     void onContainersReply();
     void onWaterReply();
     void onAddWaterReply();

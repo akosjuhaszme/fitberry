@@ -121,6 +121,7 @@ Page {
         _sparky.foodLogged.connect(searchPage.onLogged);
         searchPage.fillMeals();
         _sparky.loadMealTypes();
+        _sparky.loadRecentFoods();
         searchField.requestFocus();
     }
 }

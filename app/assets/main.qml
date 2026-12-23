@@ -8,6 +8,10 @@ NavigationPane {
         ComponentDefinition {
             id: searchPageDefinition
             source: "asset:///SearchPage.qml"
+        },
+        ComponentDefinition {
+            id: editOptionDefinition
+            Option { }
         }
     ]
 
@@ -105,6 +109,64 @@ NavigationPane {
                 Divider { }
             }
 
+            Container {
+                id: editBox
+                property string entryId: ""
+                property string unit: ""
+                property double quantity: 0
+                property string mealTypeId: ""
+                visible: false
+                Label {
+                    id: editTitle
+                    textStyle.base: SystemDefaults.TextStyles.TitleText
+                    multiline: true
+                }
+                Container {
+                    layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                    TextField {
+                        id: editQuantity
+                        inputMode: TextFieldInputMode.NumbersAndPunctuation
+                        layoutProperties: StackLayoutProperties { spaceQuota: 2 }
+                    }
+                    Label {
+                        text: editBox.unit
+                        verticalAlignment: VerticalAlignment.Center
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                    }
+                }
+                DropDown {
+                    id: editMeal
+                    title: qsTr("Meal")
+                }
+                Label {
+                    text: qsTr("A new amount is recalculated with the food's current nutrition values.")
+                    multiline: true
+                    textStyle.base: SystemDefaults.TextStyles.SmallText
+                }
+                Container {
+                    layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                    Button {
+                        text: qsTr("Save")
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                        onClicked: {
+                            var q = parseFloat(editQuantity.text.replace(",", "."));
+                            if (isNaN(q) || q <= 0) return;
+                            var meal = editMeal.selectedIndex >= 0 ? editMeal.selectedValue : "";
+                            // Send only what changed (a meal-only change keeps the logged values).
+                            _sparky.updateEntry(editBox.entryId, q == editBox.quantity ? -1 : q,
+                                                editBox.unit, meal == editBox.mealTypeId ? "" : meal);
+                            editBox.visible = false;
+                        }
+                    }
+                    Button {
+                        text: qsTr("Cancel")
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                        onClicked: editBox.visible = false
+                    }
+                }
+                Divider { }
+            }
+
             Label {
                 text: qsTr("Total: %1").arg(_sparky.totalText)
                 visible: _sparky.totalText != ""
@@ -126,7 +188,7 @@ NavigationPane {
                 Button {
                     text: "−"
                     preferredWidth: ui.du(9)
-                    onClicked: _sparky.addWater(-1)
+                    onClicked: waterUndoBox.visible = true
                 }
                 Button {
                     text: "+ " + _sparky.drinkText
@@ -142,6 +204,30 @@ NavigationPane {
             ActivityIndicator {
                 running: _sparky.busy
                 visible: _sparky.busy
+            }
+            Container {
+                id: waterUndoBox
+                visible: false
+                Label {
+                    text: qsTr("Remove the last drink? If its container is linked to a food, that diary entry is removed too.")
+                    multiline: true
+                }
+                Container {
+                    layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                    Button {
+                        text: qsTr("Remove")
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                        onClicked: {
+                            waterUndoBox.visible = false;
+                            _sparky.addWater(-1);
+                        }
+                    }
+                    Button {
+                        text: qsTr("Keep")
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                        onClicked: waterUndoBox.visible = false
+                    }
+                }
             }
             ListView {
                 id: entryList
@@ -173,6 +259,11 @@ NavigationPane {
                         }
                     }
                 ]
+                onTriggered: {
+                    var item = entryModel.data(indexPath);
+                    if (item.header) return;
+                    nav.openEdit(item);
+                }
                 function itemType(data, indexPath) {
                     return data.header ? "header" : "";
                 }
@@ -181,6 +272,26 @@ NavigationPane {
                 }
             }
         }
+    }
+
+    function openEdit(item) {
+        editBox.entryId = item.id;
+        editBox.unit = item.unit;
+        editBox.quantity = item.quantity;
+        editBox.mealTypeId = item.mealTypeId;
+        editTitle.text = item.title;
+        editQuantity.text = "" + item.quantity;
+        editMeal.removeAll();
+        var list = _sparky.mealTypes;
+        for (var i = 0; i < list.length; ++i) {
+            var opt = editOptionDefinition.createObject();
+            opt.text = list[i].name;
+            opt.value = list[i].id;
+            editMeal.add(opt);
+            if (list[i].id == item.mealTypeId)
+                editMeal.selectedIndex = i;
+        }
+        editBox.visible = true;
     }
 
     function fillList() {
