@@ -40,6 +40,7 @@ if [ -z "${AI_CHECK_IMAGE:-}" ]; then
   echo "skipped (AI_CHECK_IMAGE not set)"
 else
   rm -rf app/build
+  bash .github/scripts/fetch-mbedtls.sh >/dev/null 2>&1 || true
   if docker run --rm -v "$PWD":/src -w /src -e BB10_CONFIGURATION=Device-CMake \
        "$AI_CHECK_IMAGE" bb10-build app >"$log" 2>&1; then
     echo "ok"

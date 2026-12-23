@@ -4,15 +4,14 @@
 
 #include <QUrl>
 #include <QVariantMap>
-#include <QtNetwork/QNetworkAccessManager>
-#include <QtNetwork/QNetworkReply>
-#include <QtNetwork/QNetworkRequest>
+#include "HttpReply.h"
+#include "TlsHttp.h"
 
 #include <bb/data/JsonDataAccess>
 
 SparkyClient::SparkyClient(QObject *parent)
     : QObject(parent)
-    , m_net(new QNetworkAccessManager(this))
+    , m_tlsReady(tlsHttpGlobalInit())
     , m_date(QDate::currentDate())
     , m_busy(false)
 {
@@ -75,13 +74,22 @@ void SparkyClient::loadNextDay()
     reload();
 }
 
-QNetworkReply *SparkyClient::get(const QString &path)
+// BB10's own TLS (Qt 4 + system OpenSSL) fails with many current servers,
+// so every request goes through the bundled Mbed TLS (TlsHttp, TLS 1.2/1.3).
+HttpReply *SparkyClient::send(const QByteArray &method, const QString &url, const QByteArray &body)
 {
-    QNetworkRequest req(QUrl(serverUrl() + path));
-    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
-    req.setRawHeader("Accept", "application/json");
-    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
-    return m_net->get(req);
+    QList<QByteArray> headers;
+    headers << "x-api-key: " + m_settings.value("server/apiKey").toString().toLatin1();
+    headers << "Accept: application/json";
+    headers << "User-Agent: FitBerry/0.0 (BlackBerry 10)";
+    if (!body.isEmpty())
+        headers << "Content-Type: application/json";
+    return new HttpReply(method, url, headers, body, this);
+}
+
+HttpReply *SparkyClient::get(const QString &path)
+{
+    return send("GET", serverUrl() + path);
 }
 
 void SparkyClient::reload()
@@ -90,22 +98,26 @@ void SparkyClient::reload()
         setStatus(tr("Set the server address and API key first."));
         return;
     }
+    if (!m_tlsReady) {
+        setStatus(tr("The TLS library did not start."));
+        return;
+    }
     const QString d = m_date.toString("yyyy-MM-dd");
     setBusy(true);
     setStatus(tr("Loading…"));
-    QNetworkReply *reply = get("/api/food-entries/range/" + d + "/" + d);
+    HttpReply *reply = get("/api/food-entries/range/" + d + "/" + d);
     connect(reply, SIGNAL(finished()), this, SLOT(onDiaryReply()));
 }
 
 void SparkyClient::onDiaryReply()
 {
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
     if (!reply)
         return;
     reply->deleteLater();
     setBusy(false);
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status != 200) {
+    const int status = reply->status();
+    if (!reply->ok() || status != 200) {
         if (status == 401 || status == 403)
             setStatus(tr("The server refused the API key (HTTP %1).").arg(status));
         else
@@ -113,7 +125,7 @@ void SparkyClient::onDiaryReply()
         return;
     }
     bb::data::JsonDataAccess jda;
-    const QVariant json = jda.loadFromBuffer(reply->readAll());
+    const QVariant json = jda.loadFromBuffer(reply->body());
     if (jda.hasError()) {
         setStatus(tr("The server sent an answer FitBerry cannot read."));
         return;
@@ -162,30 +174,26 @@ void SparkyClient::searchFoods(const QString &text)
     url.addQueryItem("currentPage", "1");
     url.addQueryItem("itemsPerPage", "20");
     url.addQueryItem("sortBy", "name:asc");
-    QNetworkRequest req(url);
-    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
-    req.setRawHeader("Accept", "application/json");
-    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
     setBusy(true);
     setStatus(QString());
-    QNetworkReply *reply = m_net->get(req);
+    HttpReply *reply = send("GET", QString::fromLatin1(url.toEncoded()));
     connect(reply, SIGNAL(finished()), this, SLOT(onFoodsReply()));
 }
 
 void SparkyClient::onFoodsReply()
 {
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
     if (!reply)
         return;
     reply->deleteLater();
     setBusy(false);
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status != 200) {
+    const int status = reply->status();
+    if (!reply->ok() || status != 200) {
         setStatus(tr("Search failed: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
         return;
     }
     bb::data::JsonDataAccess jda;
-    const QVariantMap answer = jda.loadFromBuffer(reply->readAll()).toMap();
+    const QVariantMap answer = jda.loadFromBuffer(reply->body()).toMap();
     if (jda.hasError()) {
         setStatus(tr("The server sent an answer FitBerry cannot read."));
         return;
@@ -218,20 +226,20 @@ void SparkyClient::loadMealTypes()
 {
     if (!configured())
         return;
-    QNetworkReply *reply = get("/api/meal-types");
+    HttpReply *reply = get("/api/meal-types");
     connect(reply, SIGNAL(finished()), this, SLOT(onMealTypesReply()));
 }
 
 void SparkyClient::onMealTypesReply()
 {
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
     if (!reply)
         return;
     reply->deleteLater();
-    if (reply->error() != QNetworkReply::NoError)
+    if (!reply->ok())
         return;
     bb::data::JsonDataAccess jda;
-    const QVariantList list = jda.loadFromBuffer(reply->readAll()).toList();
+    const QVariantList list = jda.loadFromBuffer(reply->body()).toList();
     if (jda.hasError())
         return;
     // simple insertion sort by sort_order (lists are tiny)
@@ -269,25 +277,20 @@ void SparkyClient::logFood(const QString &foodId, const QString &variantId,
     QByteArray json;
     bb::data::JsonDataAccess jda;
     jda.saveToBuffer(QVariant(body), &json);
-    QNetworkRequest req(QUrl(serverUrl() + "/api/food-entries/"));
-    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
-    req.setRawHeader("Accept", "application/json");
-    req.setRawHeader("Content-Type", "application/json");
-    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
     setBusy(true);
-    QNetworkReply *reply = m_net->post(req, json);
+    HttpReply *reply = send("POST", serverUrl() + "/api/food-entries/", json);
     connect(reply, SIGNAL(finished()), this, SLOT(onLogReply()));
 }
 
 void SparkyClient::onLogReply()
 {
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
     if (!reply)
         return;
     reply->deleteLater();
     setBusy(false);
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || (status != 200 && status != 201)) {
+    const int status = reply->status();
+    if (!reply->ok() || (status != 200 && status != 201)) {
         setStatus(tr("Could not log the food: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
         return;
     }
@@ -300,24 +303,21 @@ void SparkyClient::deleteEntry(const QString &entryId)
 {
     if (!configured() || entryId.isEmpty())
         return;
-    QNetworkRequest req(QUrl(serverUrl() + "/api/food-entries/" + entryId));
-    req.setRawHeader("x-api-key", m_settings.value("server/apiKey").toString().toLatin1());
-    req.setRawHeader("Accept", "application/json");
-    req.setRawHeader("User-Agent", "FitBerry/0.0 (BlackBerry 10)");
     setBusy(true);
-    QNetworkReply *reply = m_net->deleteResource(req);
+    HttpReply *reply = send("DELETE", serverUrl() + "/api/food-entries/"
+                                          + QString::fromLatin1(QUrl::toPercentEncoding(entryId)));
     connect(reply, SIGNAL(finished()), this, SLOT(onDeleteReply()));
 }
 
 void SparkyClient::onDeleteReply()
 {
-    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
     if (!reply)
         return;
     reply->deleteLater();
     setBusy(false);
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || (status != 200 && status != 204)) {
+    const int status = reply->status();
+    if (!reply->ok() || (status != 200 && status != 204)) {
         setStatus(tr("Could not delete the entry: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
         return;
     }

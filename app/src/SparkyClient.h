@@ -8,8 +8,7 @@
 #include <QString>
 #include <QVariantList>
 
-class QNetworkAccessManager;
-class QNetworkReply;
+class HttpReply;
 
 // Talks to the user's own SparkyFitness server with an API key (header x-api-key).
 class SparkyClient : public QObject
@@ -74,11 +73,12 @@ private Q_SLOTS:
     void onDeleteReply();
 
 private:
-    QNetworkReply *get(const QString &path);
+    HttpReply *get(const QString &path);
+    HttpReply *send(const QByteArray &method, const QString &url, const QByteArray &body = QByteArray());
     void setBusy(bool b);
     void setStatus(const QString &s);
 
-    QNetworkAccessManager *m_net;
+    bool m_tlsReady;
     QSettings m_settings;
     QDate m_date;
     bool m_busy;
