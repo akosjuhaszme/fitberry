@@ -8,6 +8,10 @@ NavigationPane {
         ComponentDefinition {
             id: searchPageDefinition
             source: "asset:///SearchPage.qml"
+        },
+        ComponentDefinition {
+            id: editOptionDefinition
+            Option { }
         }
     ]
 
@@ -105,6 +109,55 @@ NavigationPane {
                 Divider { }
             }
 
+            Container {
+                id: editBox
+                property string entryId: ""
+                property string unit: ""
+                visible: false
+                Label {
+                    id: editTitle
+                    textStyle.base: SystemDefaults.TextStyles.TitleText
+                    multiline: true
+                }
+                Container {
+                    layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                    TextField {
+                        id: editQuantity
+                        inputMode: TextFieldInputMode.NumbersAndPunctuation
+                        layoutProperties: StackLayoutProperties { spaceQuota: 2 }
+                    }
+                    Label {
+                        text: editBox.unit
+                        verticalAlignment: VerticalAlignment.Center
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                    }
+                }
+                DropDown {
+                    id: editMeal
+                    title: qsTr("Meal")
+                }
+                Container {
+                    layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
+                    Button {
+                        text: qsTr("Save")
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                        onClicked: {
+                            var q = parseFloat(editQuantity.text.replace(",", "."));
+                            if (isNaN(q) || q <= 0) return;
+                            var meal = editMeal.selectedIndex >= 0 ? editMeal.selectedValue : "";
+                            _sparky.updateEntry(editBox.entryId, q, editBox.unit, meal);
+                            editBox.visible = false;
+                        }
+                    }
+                    Button {
+                        text: qsTr("Cancel")
+                        layoutProperties: StackLayoutProperties { spaceQuota: 1 }
+                        onClicked: editBox.visible = false
+                    }
+                }
+                Divider { }
+            }
+
             Label {
                 text: qsTr("Total: %1").arg(_sparky.totalText)
                 visible: _sparky.totalText != ""
@@ -173,6 +226,11 @@ NavigationPane {
                         }
                     }
                 ]
+                onTriggered: {
+                    var item = entryModel.data(indexPath);
+                    if (item.header) return;
+                    nav.openEdit(item);
+                }
                 function itemType(data, indexPath) {
                     return data.header ? "header" : "";
                 }
@@ -181,6 +239,24 @@ NavigationPane {
                 }
             }
         }
+    }
+
+    function openEdit(item) {
+        editBox.entryId = item.id;
+        editBox.unit = item.unit;
+        editTitle.text = item.title;
+        editQuantity.text = "" + item.quantity;
+        editMeal.removeAll();
+        var list = _sparky.mealTypes;
+        for (var i = 0; i < list.length; ++i) {
+            var opt = editOptionDefinition.createObject();
+            opt.text = list[i].name;
+            opt.value = list[i].id;
+            editMeal.add(opt);
+            if (list[i].id == item.mealTypeId)
+                editMeal.selectedIndex = i;
+        }
+        editBox.visible = true;
     }
 
     function fillList() {

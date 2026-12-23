@@ -599,6 +599,101 @@ void SparkyClient::onOnlineReply()
     rebuildFoods();
 }
 
+// Before typing: the user's recent and most used foods (GET /api/foods?limit=N).
+void SparkyClient::loadRecentFoods()
+{
+    if (!configured())
+        return;
+    ++m_searchSeq;
+    m_searchTerm.clear();
+    m_localFoods.clear();
+    m_onlineFoods.clear();
+    m_onlineRaw.clear();
+    m_localError.clear();
+    m_onlineError.clear();
+    m_localDone = false;
+    m_onlineDone = true;
+    rebuildFoods();
+    HttpReply *reply = get("/api/foods?limit=15");
+    reply->setProperty("seq", m_searchSeq);
+    connect(reply, SIGNAL(finished()), this, SLOT(onRecentReply()));
+}
+
+void SparkyClient::onRecentReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (reply->property("seq").toInt() != m_searchSeq)
+        return;
+    m_localDone = true;
+    if (!reply->ok() || reply->status() != 200) {
+        m_localError = tr("recent foods: %1 (HTTP %2)").arg(reply->errorString()).arg(reply->status());
+        rebuildFoods();
+        return;
+    }
+    bb::data::JsonDataAccess jda;
+    const QVariantMap answer = jda.loadFromBuffer(reply->body()).toMap();
+    QStringList seen;
+    const char *const lists[] = { "recentFoods", "topFoods" };
+    for (int l = 0; l < 2; ++l) {
+        const QVariantList list = answer.value(lists[l]).toList();
+        for (int i = 0; i < list.size(); ++i) {
+            const QVariantMap f = list.at(i).toMap();
+            const QString id = f.value("id").toString();
+            if (id.isEmpty() || seen.contains(id))
+                continue;
+            seen << id;
+            m_localFoods.append(foodItem(f, l == 0 ? tr("recent") : tr("frequent")));
+        }
+    }
+    if (m_localFoods.isEmpty())
+        m_localError = QString();
+    rebuildFoods();
+    if (m_localFoods.isEmpty())
+        setStatus(tr("Type a food name and press Enter."));
+}
+
+// Changes quantity and/or meal of a diary entry (PUT /api/food-entries/{id}).
+void SparkyClient::updateEntry(const QString &entryId, double quantity, const QString &unit,
+                               const QString &mealTypeId)
+{
+    if (!configured() || entryId.isEmpty() || quantity <= 0.0)
+        return;
+    QVariantMap body;
+    body["quantity"] = quantity;
+    if (!unit.isEmpty())
+        body["unit"] = unit;
+    if (!mealTypeId.isEmpty())
+        body["meal_type_id"] = mealTypeId;
+    QByteArray json;
+    bb::data::JsonDataAccess jda;
+    jda.saveToBuffer(QVariant(body), &json);
+    setBusy(true);
+    HttpReply *reply = send("PUT", serverUrl() + "/api/food-entries/"
+                                       + QString::fromLatin1(QUrl::toPercentEncoding(entryId)), json);
+    connect(reply, SIGNAL(finished()), this, SLOT(onUpdateEntryReply()));
+}
+
+void SparkyClient::onUpdateEntryReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    setBusy(false);
+    const int status = reply->status();
+    if (!reply->ok() || (status != 200 && status != 201)) {
+        QString e = tr("Could not change the entry: %1 (HTTP %2)").arg(reply->errorString()).arg(status);
+        if (!reply->body().isEmpty())
+            e += " " + QString::fromUtf8(reply->body().left(200));
+        setStatus(e);
+        return;
+    }
+    reload();
+}
+
 // Local results first, then online ones; each item carries its index for logFoodItem().
 void SparkyClient::rebuildFoods()
 {
