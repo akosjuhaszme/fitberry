@@ -21,7 +21,7 @@ class SparkyClient : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY diaryChanged)
     Q_PROPERTY(QString totalText READ totalText NOTIFY diaryChanged)
-    // Each item: { title, description, meal }
+    // Each item: { id, title, description, meal }
     Q_PROPERTY(QVariantList entries READ entries NOTIFY diaryChanged)
     // Search results. Each item: { title, description, foodId, variantId }
     Q_PROPERTY(QVariantList foods READ foods NOTIFY foodsChanged)
