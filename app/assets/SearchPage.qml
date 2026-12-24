@@ -16,6 +16,15 @@ Page {
                 var page = scanPageDefinition.createObject();
                 nav.push(page);
             }
+        },
+        ActionItem {
+            title: qsTr("New food")
+            imageSource: "asset:///images/ic_new.png"
+            ActionBar.placement: ActionBarPlacement.OnBar
+            onTriggered: {
+                var page = newFoodPageDefinition.createObject();
+                nav.push(page);
+            }
         }
     ]
     attachedObjects: [
@@ -61,6 +70,7 @@ Page {
             }
             Button {
                 text: qsTr("Log")
+                enabled: !_sparky.saving
                 horizontalAlignment: HorizontalAlignment.Fill
                 onClicked: {
                     var q = parseFloat(quantityField.text.replace(",", "."));
@@ -111,6 +121,7 @@ Page {
             foodModel.append(list[i]);
     }
     function fillMeals() {
+        var chosen = mealDrop.selectedIndex;
         mealDrop.removeAll();
         var list = _sparky.mealTypes;
         for (var i = 0; i < list.length; ++i) {
@@ -120,7 +131,7 @@ Page {
             mealDrop.add(opt);
         }
         if (list.length > 0)
-            mealDrop.selectedIndex = 0;
+            mealDrop.selectedIndex = chosen >= 0 && chosen < list.length ? chosen : _sparky.suggestedMealIndex();
     }
     function onLogged() {
         logBox.visible = false;

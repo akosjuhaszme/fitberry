@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QStringList>
+#include <QTime>
 #include <QUrl>
 #include <QVariantMap>
 #include "HttpReply.h"
@@ -16,7 +17,9 @@ SparkyClient::SparkyClient(QObject *parent)
     : QObject(parent)
     , m_tlsReady(tlsHttpGlobalInit())
     , m_date(QDate::currentDate())
+    , m_today(m_date)
     , m_busy(false)
+    , m_saving(false)
     , m_searchSeq(0)
     , m_localDone(true)
     , m_onlineDone(true)
@@ -124,20 +127,54 @@ void SparkyClient::forgetKey()
 
 void SparkyClient::loadToday()
 {
-    m_date = QDate::currentDate();
+    changeDay(QDate::currentDate());
+}
+
+// The day on screen changes: drop the old day's numbers first, so a slow or
+// failed answer never leaves them under the new date.
+void SparkyClient::changeDay(const QDate &day)
+{
+    m_today = QDate::currentDate();
+    if (day != m_date) {
+        m_date = day;
+        m_diary.clear();
+        m_goals.clear();
+        m_waterKnown = false;
+        m_waterText.clear();
+        buildEntries();
+        emit waterChanged();
+    }
     reload();
+}
+
+// The app can stay open overnight. If it was showing "today", follow the calendar.
+bool SparkyClient::followToday()
+{
+    const QDate now = QDate::currentDate();
+    if (now == m_today)
+        return false;
+    const bool wasToday = m_date == m_today;
+    m_today = now;
+    if (wasToday)
+        changeDay(now);
+    else
+        emit diaryChanged(); // the title may have to switch from or to "Today"
+    return wasToday;
+}
+
+void SparkyClient::onAppShown()
+{
+    followToday();
 }
 
 void SparkyClient::loadPrevDay()
 {
-    m_date = m_date.addDays(-1);
-    reload();
+    changeDay(m_date.addDays(-1));
 }
 
 void SparkyClient::loadNextDay()
 {
-    m_date = m_date.addDays(1);
-    reload();
+    changeDay(m_date.addDays(1));
 }
 
 // BB10's own TLS (Qt 4 + system OpenSSL) fails with many current servers,
@@ -172,9 +209,11 @@ void SparkyClient::reload()
     setBusy(true);
     setStatus(tr("Loading…"));
     HttpReply *reply = get("/api/food-entries/range/" + d + "/" + d);
+    reply->setProperty("day", m_date);
     connect(reply, SIGNAL(finished()), this, SLOT(onDiaryReply()));
     // Daily goals and water for the same day; meal order and the water glass once.
     HttpReply *goals = get("/api/goals/for-date?date=" + d);
+    goals->setProperty("day", m_date);
     connect(goals, SIGNAL(finished()), this, SLOT(onGoalsReply()));
     loadWater();
     if (m_mealTypes.isEmpty())
@@ -189,6 +228,7 @@ void SparkyClient::reload()
 void SparkyClient::loadWater()
 {
     HttpReply *w = get("/api/measurements/water-intake/" + m_date.toString("yyyy-MM-dd"));
+    w->setProperty("day", m_date);
     connect(w, SIGNAL(finished()), this, SLOT(onWaterReply()));
 }
 
@@ -198,6 +238,8 @@ void SparkyClient::onDiaryReply()
     if (!reply)
         return;
     reply->deleteLater();
+    if (reply->property("day").toDate() != m_date)
+        return; // answer for a day that is no longer shown
     setBusy(false);
     const int status = reply->status();
     if (!reply->ok() || status != 200) {
@@ -297,6 +339,8 @@ void SparkyClient::onGoalsReply()
     if (!reply)
         return;
     reply->deleteLater();
+    if (reply->property("day").toDate() != m_date)
+        return; // answer for a day that is no longer shown
     if (!reply->ok() || reply->status() != 200)
         return; // goals are optional; totals still show
     bb::data::JsonDataAccess jda;
@@ -339,6 +383,8 @@ void SparkyClient::onWaterReply()
     if (!reply)
         return;
     reply->deleteLater();
+    if (reply->property("day").toDate() != m_date)
+        return; // answer for a day that is no longer shown
     if (!reply->ok() || reply->status() != 200) {
         m_waterText = tr("Water: not available (HTTP %1)").arg(reply->status());
         emit waterChanged();
@@ -404,6 +450,14 @@ void SparkyClient::setBusy(bool b)
     emit busyChanged();
 }
 
+void SparkyClient::setSaving(bool s)
+{
+    if (m_saving == s)
+        return;
+    m_saving = s;
+    emit savingChanged();
+}
+
 void SparkyClient::setStatus(const QString &s)
 {
     if (m_status == s)
@@ -422,6 +476,7 @@ void SparkyClient::searchFoods(const QString &text)
         return;
     ++m_searchSeq;
     m_searchTerm = term;
+    m_scannedCode.clear();
     m_localFoods.clear();
     m_onlineFoods.clear();
     m_onlineRaw.clear();
@@ -618,6 +673,7 @@ void SparkyClient::lookupBarcode(const QString &code)
     }
     ++m_searchSeq;
     m_searchTerm = digits;
+    m_scannedCode = digits;
     m_localFoods.clear();
     m_onlineFoods.clear();
     m_onlineRaw.clear();
@@ -650,7 +706,7 @@ void SparkyClient::onBarcodeReply()
     const QVariantMap f = answer.value("food").toMap();
     if (f.isEmpty()) {
         rebuildFoods();
-        setStatus(tr("No food found for barcode %1.").arg(m_searchTerm));
+        setStatus(tr("No food found for barcode %1. You can add it with \"New food\".").arg(m_searchTerm));
         return;
     }
     const bool inLibrary = !f.value("id").toString().isEmpty()
@@ -671,6 +727,8 @@ void SparkyClient::loadRecentFoods()
 {
     if (!configured())
         return;
+    followToday();
+    m_scannedCode.clear();
     ++m_searchSeq;
     m_searchTerm.clear();
     m_localFoods.clear();
@@ -799,8 +857,8 @@ void SparkyClient::rebuildFoods()
 
 void SparkyClient::logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit)
 {
-    if (index < 0 || index >= m_foods.size())
-        return;
+    if (m_saving || index < 0 || index >= m_foods.size())
+        return; // saving: a second tap must not log the food twice
     const QVariantMap item = m_foods.at(index).toMap();
     if (!item.value("foodId").toString().isEmpty()) {
         logFood(item.value("foodId").toString(), item.value("variantId").toString(), mealTypeId, quantity, unit);
@@ -830,6 +888,48 @@ void SparkyClient::logFoodItem(int index, const QString &mealTypeId, double quan
         body["provider_type"] = f.value("provider_type");
     if (!f.value("provider_external_id").toString().isEmpty())
         body["provider_external_id"] = f.value("provider_external_id");
+    saveFood(body, mealTypeId, quantity, unit);
+}
+
+// A food the user types in (nothing found online): saved to the library, then logged.
+// The barcode of a scan without a result is stored too, so the next scan finds the food.
+void SparkyClient::createFood(const QVariantMap &food, const QString &mealTypeId, double quantity)
+{
+    const QString name = food.value("name").toString().trimmed();
+    const double size = food.value("serving_size").toDouble();
+    QString unit = food.value("serving_unit").toString().trimmed();
+    if (unit.isEmpty())
+        unit = "g";
+    if (!configured() || m_saving || name.isEmpty() || size <= 0.0 || quantity <= 0.0 || mealTypeId.isEmpty())
+        return;
+    QVariantMap body;
+    body["name"] = name;
+    body["brand"] = food.value("brand").toString().trimmed();
+    body["serving_size"] = size;
+    body["serving_unit"] = unit;
+    static const char *const keys[] = { "calories", "protein", "carbs", "fat", 0 };
+    for (int k = 0; keys[k]; ++k)
+        body[keys[k]] = qMax(0.0, food.value(keys[k]).toDouble());
+    body["is_custom"] = true;
+    if (!m_scannedCode.isEmpty())
+        body["barcode"] = m_scannedCode;
+    saveFood(body, mealTypeId, quantity, unit);
+}
+
+// Usual meal for the time of day, as an index into mealTypes (0 when nothing fits).
+int SparkyClient::suggestedMealIndex() const
+{
+    const int h = QTime::currentTime().hour();
+    const QString want = h >= 4 && h < 11 ? "breakfast" : h >= 11 && h < 15 ? "lunch"
+                         : h >= 17 && h < 22 ? "dinner" : "snack";
+    for (int i = 0; i < m_mealTypes.size(); ++i)
+        if (m_mealTypes.at(i).toMap().value("name").toString().toLower().startsWith(want))
+            return i;
+    return 0;
+}
+
+void SparkyClient::saveFood(const QVariantMap &body, const QString &mealTypeId, double quantity, const QString &unit)
+{
     QByteArray json;
     bb::data::JsonDataAccess jda;
     jda.saveToBuffer(QVariant(body), &json);
@@ -837,6 +937,7 @@ void SparkyClient::logFoodItem(int index, const QString &mealTypeId, double quan
     m_pendingQuantity = quantity;
     m_pendingUnit = unit;
     setBusy(true);
+    setSaving(true);
     setStatus(tr("Saving the food to your library…"));
     HttpReply *reply = send("POST", serverUrl() + "/api/foods", json);
     connect(reply, SIGNAL(finished()), this, SLOT(onSaveFoodReply()));
@@ -849,6 +950,7 @@ void SparkyClient::onSaveFoodReply()
         return;
     reply->deleteLater();
     setBusy(false);
+    setSaving(false);
     const int status = reply->status();
     if (!reply->ok() || (status != 200 && status != 201)) {
         QString e = tr("Could not save the food: %1 (HTTP %2)").arg(reply->errorString()).arg(status);
@@ -928,6 +1030,7 @@ void SparkyClient::logFood(const QString &foodId, const QString &variantId,
     bb::data::JsonDataAccess jda;
     jda.saveToBuffer(QVariant(body), &json);
     setBusy(true);
+    setSaving(true);
     HttpReply *reply = send("POST", serverUrl() + "/api/food-entries/", json);
     connect(reply, SIGNAL(finished()), this, SLOT(onLogReply()));
 }
@@ -939,6 +1042,7 @@ void SparkyClient::onLogReply()
         return;
     reply->deleteLater();
     setBusy(false);
+    setSaving(false);
     const int status = reply->status();
     if (!reply->ok() || (status != 200 && status != 201)) {
         setStatus(tr("Could not log the food: %1 (HTTP %2)").arg(reply->errorString()).arg(status));

@@ -17,6 +17,7 @@ Q_DECL_EXPORT int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("FitBerry");
     QCoreApplication::setApplicationName("FitBerry");
     SparkyClient sparky;
+    QObject::connect(&app, SIGNAL(fullscreen()), &sparky, SLOT(onAppShown()));
     QmlDocument *qml = QmlDocument::create("asset:///main.qml").parent(&app);
     qml->setContextProperty("_sparky", &sparky);
     AbstractPane *root = qml->createRootObject<AbstractPane>();
