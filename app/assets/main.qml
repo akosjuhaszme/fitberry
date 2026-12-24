@@ -23,6 +23,23 @@ NavigationPane {
         }
     ]
 
+    // BB10 application menu (swipe down from the top).
+    Menu.definition: MenuDefinition {
+        settingsAction: SettingsActionItem {
+            title: qsTr("Server settings")
+            onTriggered: {
+                _sparky.checkCertFiles();
+                settingsBox.visible = true;
+                if (nav.top != diaryPage)
+                    nav.navigateTo(diaryPage);
+            }
+        }
+        helpAction: HelpActionItem {
+            title: qsTr("About")
+            onTriggered: nav.push(aboutPageDefinition.createObject())
+        }
+    }
+
     Page {
         id: diaryPage
         titleBar: TitleBar {
@@ -61,19 +78,6 @@ NavigationPane {
                 imageSource: "asset:///images/ic_refresh.png"
                 ActionBar.placement: ActionBarPlacement.InOverflow
                 onTriggered: _sparky.reload()
-            },
-            ActionItem {
-                title: qsTr("Server settings")
-                ActionBar.placement: ActionBarPlacement.InOverflow
-                onTriggered: {
-                    _sparky.checkCertFiles();
-                    settingsBox.visible = true;
-                }
-            },
-            ActionItem {
-                title: qsTr("About")
-                ActionBar.placement: ActionBarPlacement.InOverflow
-                onTriggered: nav.push(aboutPageDefinition.createObject())
             }
         ]
 
