@@ -52,6 +52,46 @@ bool iequalsPrefix(const std::string &line, const char *prefix)
     return true;
 }
 
+// True once raw holds a whole HTTP answer (Content-Length reached or the last
+// chunk seen). Needed because some servers (MEGA's API) keep the connection
+// open despite "Connection: close", so waiting for EOF would time out.
+// bodyLen < 0 means: no Content-Length header.
+static bool headerInfo(const std::string &raw, size_t *hdrEnd, long long *bodyLen, bool *chunked)
+{
+    const size_t end = raw.find("\r\n\r\n");
+    if (end == std::string::npos)
+        return false;
+    *hdrEnd = end + 4;
+    *bodyLen = -1;
+    *chunked = false;
+    size_t pos = raw.find("\r\n");
+    while (pos != std::string::npos && pos < end) {
+        const size_t next = raw.find("\r\n", pos + 2);
+        const std::string line = raw.substr(pos + 2, (next == std::string::npos ? end : next) - pos - 2);
+        if (iequalsPrefix(line, "content-length:"))
+            *bodyLen = atoll(line.c_str() + 15);
+        else if (iequalsPrefix(line, "transfer-encoding:") && line.find("chunked") != std::string::npos)
+            *chunked = true;
+        pos = next;
+    }
+    return true;
+}
+
+static bool responseComplete(const std::string &raw)
+{
+    size_t hdrEnd = 0;
+    long long bodyLen = -1;
+    bool chunked = false;
+    if (!headerInfo(raw, &hdrEnd, &bodyLen, &chunked))
+        return false;
+    if (chunked)
+        return raw.size() >= hdrEnd + 5 && raw.compare(raw.size() - 5, 5, "0\r\n\r\n") == 0
+            && (raw.size() == hdrEnd + 5 || raw.compare(raw.size() - 7, 2, "\r\n") == 0);
+    if (bodyLen >= 0)
+        return (long long)(raw.size() - hdrEnd) >= bodyLen;
+    return false;
+}
+
 // Splits raw response into status + body; decodes chunked transfer encoding.
 bool parseResponse(const std::string &raw, TlsHttpResult *r)
 {
@@ -301,6 +341,9 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                 break;
             }
             raw.append((const char *)buf, size_t(ret));
+            // Stop at the end of the answer: some servers keep the connection open.
+            if (responseComplete(raw))
+                break;
             if (raw.size() > 16u * 1024u * 1024u) { r.error = "answer too large"; break; }
         }
         mbedtls_ssl_close_notify(&ssl);
