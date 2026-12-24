@@ -23,6 +23,8 @@ class SparkyClient : public QObject
     // Optional client certificate (mTLS) status line for the settings box.
     Q_PROPERTY(QString clientCertText READ clientCertText NOTIFY settingsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // A food is being saved or logged (unlike busy, not set while only searching).
+    Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY diaryChanged)
     Q_PROPERTY(QString totalText READ totalText NOTIFY diaryChanged)
@@ -45,6 +47,7 @@ public:
     QString serverName() const;
     bool configured() const;
     bool busy() const { return m_busy; }
+    bool saving() const { return m_saving; }
     QString status() const { return m_status; }
     QString dateText() const;
     QString totalText() const { return m_totalText; }
@@ -72,6 +75,11 @@ public:
     Q_INVOKABLE void logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit);
     Q_INVOKABLE void logFood(const QString &foodId, const QString &variantId,
                              const QString &mealTypeId, double quantity, const QString &unit);
+    // food: name, brand, serving_size, serving_unit, calories, protein, carbs, fat (per serving).
+    Q_INVOKABLE void createFood(const QVariantMap &food, const QString &mealTypeId, double quantity);
+    Q_INVOKABLE int suggestedMealIndex() const;
+    // Text of the last search, to prefill a new food (empty after a barcode scan).
+    Q_INVOKABLE QString lastSearchText() const { return m_scannedCode.isEmpty() ? m_searchTerm : QString(); }
     // Deletes one diary entry (id from entries[i].id), then reloads the day.
     Q_INVOKABLE void deleteEntry(const QString &entryId);
 
@@ -89,12 +97,17 @@ public:
 Q_SIGNALS:
     void settingsChanged();
     void busyChanged();
+    void savingChanged();
     void statusChanged();
     void diaryChanged();
     void foodsChanged();
     void waterChanged();
     void mealTypesChanged();
     void foodLogged();
+
+public Q_SLOTS:
+    // The app came to the foreground.
+    void onAppShown();
 
 private Q_SLOTS:
     void onDiaryReply();
@@ -117,13 +130,20 @@ private:
     HttpReply *get(const QString &path);
     HttpReply *send(const QByteArray &method, const QString &url, const QByteArray &body = QByteArray());
     void setBusy(bool b);
+    void setSaving(bool s);
     void setStatus(const QString &s);
 
     bool m_tlsReady;
     QString m_certText;
     QSettings m_settings;
+    void changeDay(const QDate &day);
+    bool followToday();
+    void saveFood(const QVariantMap &body, const QString &mealTypeId, double quantity, const QString &unit);
     QDate m_date;
+    QDate m_today;          // the calendar day at the last check
+    QString m_scannedCode;  // barcode of the current search, empty for a text search
     bool m_busy;
+    bool m_saving;
     QString m_status;
     QString m_totalText;
     QVariantList m_entries;

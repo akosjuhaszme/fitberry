@@ -14,6 +14,10 @@ NavigationPane {
             source: "asset:///ScanPage.qml"
         },
         ComponentDefinition {
+            id: newFoodPageDefinition
+            source: "asset:///NewFoodPage.qml"
+        },
+        ComponentDefinition {
             id: editOptionDefinition
             Option { }
         },
@@ -318,10 +322,17 @@ NavigationPane {
             entryModel.append(list[i]);
     }
 
+    // Connected once here: pages come and go, so they do not connect themselves.
+    function onFoodLogged() {
+        if (nav.top.closeWhenLogged)
+            nav.pop();
+    }
+
     onPopTransitionEnded: page.destroy()
 
     onCreationCompleted: {
         _sparky.diaryChanged.connect(nav.fillList);
+        _sparky.foodLogged.connect(nav.onFoodLogged);
         _sparky.reload();
     }
 }
