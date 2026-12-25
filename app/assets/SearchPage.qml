@@ -4,8 +4,10 @@ import bb.cascades 1.4
 Page {
     id: searchPage
     property variant selected: 0
+    // true: the food goes into the recipe being written, not into the diary.
+    property bool forRecipe: false
     titleBar: TitleBar {
-        title: qsTr("Search food")
+        title: searchPage.forRecipe ? qsTr("Add ingredient") : qsTr("Search food")
     }
     actions: [
         ActionItem {
@@ -23,6 +25,7 @@ Page {
             ActionBar.placement: ActionBarPlacement.OnBar
             onTriggered: {
                 var page = newFoodPageDefinition.createObject();
+                page.forRecipe = searchPage.forRecipe;
                 nav.push(page);
             }
         }
@@ -67,14 +70,20 @@ Page {
             DropDown {
                 id: mealDrop
                 title: qsTr("Meal")
+                visible: !searchPage.forRecipe
             }
             Button {
-                text: qsTr("Log")
+                text: searchPage.forRecipe ? qsTr("Add to recipe") : qsTr("Log")
                 enabled: !_sparky.saving
                 horizontalAlignment: HorizontalAlignment.Fill
                 onClicked: {
                     var q = parseFloat(quantityField.text.replace(",", "."));
-                    if (!searchPage.selected || isNaN(q) || q <= 0 || mealDrop.selectedIndex < 0) return;
+                    if (!searchPage.selected || isNaN(q) || q <= 0) return;
+                    if (searchPage.forRecipe) {
+                        _sparky.addFoodItemToRecipe(searchPage.selected.index, q, searchPage.selected.servingUnit);
+                        return;
+                    }
+                    if (mealDrop.selectedIndex < 0) return;
                     _sparky.logFoodItem(searchPage.selected.index, mealDrop.selectedValue, q,
                                         searchPage.selected.servingUnit);
                 }
@@ -141,6 +150,7 @@ Page {
         _sparky.foodsChanged.connect(searchPage.fillFoods);
         _sparky.mealTypesChanged.connect(searchPage.fillMeals);
         _sparky.foodLogged.connect(searchPage.onLogged);
+        _sparky.ingredientAdded.connect(searchPage.onLogged);
         searchPage.fillMeals();
         _sparky.loadMealTypes();
         _sparky.loadRecentFoods();

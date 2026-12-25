@@ -84,6 +84,10 @@ static bool responseComplete(const std::string &raw)
     bool chunked = false;
     if (!headerInfo(raw, &hdrEnd, &bodyLen, &chunked))
         return false;
+    // "204 No Content" has neither a body nor a length header.
+    const size_t sp = raw.find(' ');
+    if (sp != std::string::npos && raw.compare(sp + 1, 3, "204") == 0)
+        return true;
     if (chunked)
         return raw.size() >= hdrEnd + 5 && raw.compare(raw.size() - 5, 5, "0\r\n\r\n") == 0
             && (raw.size() == hdrEnd + 5 || raw.compare(raw.size() - 7, 2, "\r\n") == 0);
