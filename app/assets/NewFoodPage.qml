@@ -7,6 +7,8 @@ Page {
     id: newFoodPage
     // main.qml closes the page after the food was logged.
     property bool closeWhenLogged: true
+    // true: the food goes into the recipe being written, not into the diary.
+    property bool forRecipe: false
     titleBar: TitleBar {
         title: qsTr("New food")
     }
@@ -83,12 +85,14 @@ Page {
             Divider { }
             TextField {
                 id: eatenField
-                hintText: qsTr("How much did you eat? (same unit)")
+                hintText: newFoodPage.forRecipe ? qsTr("How much goes into the recipe? (same unit)")
+                                                : qsTr("How much did you eat? (same unit)")
                 inputMode: TextFieldInputMode.NumbersAndPunctuation
             }
             DropDown {
                 id: mealDrop
                 title: qsTr("Meal")
+                visible: !newFoodPage.forRecipe
             }
             Label {
                 id: problem
@@ -101,7 +105,7 @@ Page {
                 multiline: true
             }
             Button {
-                text: qsTr("Save and log")
+                text: newFoodPage.forRecipe ? qsTr("Save and add to recipe") : qsTr("Save and log")
                 enabled: !_sparky.saving
                 horizontalAlignment: HorizontalAlignment.Fill
                 onClicked: newFoodPage.save()
@@ -127,13 +131,18 @@ Page {
         else if (kcalField.text == "")
             problem.text = qsTr("Enter the calories.");
         else if (eaten <= 0)
-            problem.text = qsTr("Enter how much you ate.");
-        else if (mealDrop.selectedIndex < 0)
+            problem.text = newFoodPage.forRecipe ? qsTr("Enter how much goes into the recipe.")
+                                                 : qsTr("Enter how much you ate.");
+        else if (!newFoodPage.forRecipe && mealDrop.selectedIndex < 0)
             problem.text = qsTr("Choose a meal.");
         if (problem.text != "") return;
-        _sparky.createFood({ "name": nameField.text, "brand": brandField.text, "serving_size": size,
-                             "serving_unit": unitField.text, "calories": kcal, "protein": protein,
-                             "carbs": carbs, "fat": fat }, mealDrop.selectedValue, eaten);
+        var food = { "name": nameField.text, "brand": brandField.text, "serving_size": size,
+                     "serving_unit": unitField.text, "calories": kcal, "protein": protein,
+                     "carbs": carbs, "fat": fat };
+        if (newFoodPage.forRecipe)
+            _sparky.createFoodForRecipe(food, eaten);
+        else
+            _sparky.createFood(food, mealDrop.selectedValue, eaten);
     }
     onCreationCompleted: {
         var list = _sparky.mealTypes;

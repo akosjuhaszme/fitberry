@@ -185,6 +185,8 @@ HttpReply *SparkyClient::send(const QByteArray &method, const QString &url, cons
     headers << "x-api-key: " + m_settings.value("server/apiKey").toString().toLatin1();
     headers << "Accept: application/json";
     headers << "User-Agent: FitBerry/0.0 (BlackBerry 10)";
+    // Recipe amounts count servings (without this the server uses its old serving maths).
+    headers << "X-Meal-Model-Version: 2";
     if (!body.isEmpty())
         headers << "Content-Type: application/json";
     return new HttpReply(method, url, serverName(), headers, body, this);
@@ -258,6 +260,7 @@ void SparkyClient::onDiaryReply()
     m_diary = parseDiary(json);
     buildEntries();
     setStatus(m_diary.isEmpty() ? tr("Nothing logged on this day.") : QString());
+    loadRecipeNames();
 }
 
 // Entries grouped by meal (meal-type order from the server), each group led by a
@@ -305,6 +308,9 @@ void SparkyClient::buildEntries()
             item["quantity"] = e.quantity;
             item["unit"] = e.unit;
             item["id"] = e.id;
+            item["recipeId"] = e.recipeId;
+            if (!m_recipeNames.value(e.recipeId).isEmpty())
+                item["description"] = item.value("description").toString() + " · " + m_recipeNames.value(e.recipeId);
             items.append(item);
         }
         QString name = sortedMeals.at(g);
@@ -588,6 +594,7 @@ static QVariantMap foodItem(const QVariantMap &f, const QString &source)
     item["variantId"] = v.value("id").toString();
     item["servingSize"] = v.value("serving_size").toDouble();
     item["servingUnit"] = v.value("serving_unit").toString();
+    item["kcal"] = v.value("calories").toDouble();
     return item;
 }
 
@@ -857,11 +864,22 @@ void SparkyClient::rebuildFoods()
 
 void SparkyClient::logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit)
 {
+    if (!mealTypeId.isEmpty())
+        useFoodItem(index, mealTypeId, quantity, unit);
+}
+
+void SparkyClient::useFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit)
+{
     if (m_saving || index < 0 || index >= m_foods.size())
         return; // saving: a second tap must not log the food twice
     const QVariantMap item = m_foods.at(index).toMap();
     if (!item.value("foodId").toString().isEmpty()) {
-        logFood(item.value("foodId").toString(), item.value("variantId").toString(), mealTypeId, quantity, unit);
+        if (mealTypeId.isEmpty())
+            addIngredient(item.value("foodId").toString(), item.value("variantId").toString(),
+                          item.value("title").toString(), quantity, unit,
+                          scaledValue(item.value("kcal").toDouble(), quantity, item.value("servingSize").toDouble()));
+        else
+            logFood(item.value("foodId").toString(), item.value("variantId").toString(), mealTypeId, quantity, unit);
         return;
     }
     const int online = index - m_localFoods.size();
@@ -895,12 +913,18 @@ void SparkyClient::logFoodItem(int index, const QString &mealTypeId, double quan
 // The barcode of a scan without a result is stored too, so the next scan finds the food.
 void SparkyClient::createFood(const QVariantMap &food, const QString &mealTypeId, double quantity)
 {
+    if (!mealTypeId.isEmpty())
+        newFood(food, mealTypeId, quantity);
+}
+
+void SparkyClient::newFood(const QVariantMap &food, const QString &mealTypeId, double quantity)
+{
     const QString name = food.value("name").toString().trimmed();
     const double size = food.value("serving_size").toDouble();
     QString unit = food.value("serving_unit").toString().trimmed();
     if (unit.isEmpty())
         unit = "g";
-    if (!configured() || m_saving || name.isEmpty() || size <= 0.0 || quantity <= 0.0 || mealTypeId.isEmpty())
+    if (!configured() || m_saving || name.isEmpty() || size <= 0.0 || quantity <= 0.0)
         return;
     QVariantMap body;
     body["name"] = name;
@@ -936,6 +960,7 @@ void SparkyClient::saveFood(const QVariantMap &body, const QString &mealTypeId, 
     m_pendingMeal = mealTypeId;
     m_pendingQuantity = quantity;
     m_pendingUnit = unit;
+    m_pendingFood = body;
     setBusy(true);
     setSaving(true);
     setStatus(tr("Saving the food to your library…"));
@@ -969,6 +994,12 @@ void SparkyClient::onSaveFoodReply()
     QString variantId = food.value("default_variant").toMap().value("id").toString();
     if (variantId.isEmpty())
         variantId = food.value("default_variant_id").toString();
+    if (m_pendingMeal.isEmpty()) {
+        addIngredient(foodId, variantId, m_pendingFood.value("name").toString(), m_pendingQuantity, m_pendingUnit,
+                      scaledValue(m_pendingFood.value("calories").toDouble(), m_pendingQuantity,
+                                  m_pendingFood.value("serving_size").toDouble()));
+        return;
+    }
     logFood(foodId, variantId, m_pendingMeal, m_pendingQuantity, m_pendingUnit);
 }
 

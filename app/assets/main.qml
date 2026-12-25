@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import bb.cascades 1.4
+import bb.system 1.2
 
 NavigationPane {
     id: nav
@@ -16,6 +17,21 @@ NavigationPane {
         ComponentDefinition {
             id: newFoodPageDefinition
             source: "asset:///NewFoodPage.qml"
+        },
+        ComponentDefinition {
+            id: copyMealPageDefinition
+            source: "asset:///CopyMealPage.qml"
+        },
+        ComponentDefinition {
+            id: recipesPageDefinition
+            source: "asset:///RecipesPage.qml"
+        },
+        ComponentDefinition {
+            id: newRecipePageDefinition
+            source: "asset:///NewRecipePage.qml"
+        },
+        SystemToast {
+            id: toast
         },
         ComponentDefinition {
             id: editOptionDefinition
@@ -76,6 +92,24 @@ NavigationPane {
                 imageSource: "asset:///images/ic_next.png"
                 ActionBar.placement: ActionBarPlacement.OnBar
                 onTriggered: _sparky.loadNextDay()
+            },
+            ActionItem {
+                title: qsTr("Copy a meal")
+                imageSource: "asset:///images/ic_copy.png"
+                ActionBar.placement: ActionBarPlacement.InOverflow
+                onTriggered: {
+                    var page = copyMealPageDefinition.createObject();
+                    nav.push(page);
+                }
+            },
+            ActionItem {
+                title: qsTr("Recipes")
+                imageSource: "asset:///images/ic_recipes.png"
+                ActionBar.placement: ActionBarPlacement.InOverflow
+                onTriggered: {
+                    var page = recipesPageDefinition.createObject();
+                    nav.push(page);
+                }
             },
             ActionItem {
                 title: qsTr("Refresh")
@@ -278,6 +312,29 @@ NavigationPane {
                                 }
                             ]
                         }
+                    },
+                    // A food that was logged as part of a recipe.
+                    ListItemComponent {
+                        type: "recipe"
+                        StandardListItem {
+                            id: recipeEntryItem
+                            title: ListItemData.title
+                            description: ListItemData.description
+                            contextActions: [
+                                ActionSet {
+                                    title: ListItemData.title
+                                    DeleteActionItem {
+                                        title: qsTr("Delete")
+                                        onTriggered: recipeEntryItem.ListItem.view.deleteEntry(ListItemData.id)
+                                    }
+                                    ActionItem {
+                                        title: qsTr("Delete whole recipe")
+                                        imageSource: "asset:///images/ic_recipes.png"
+                                        onTriggered: recipeEntryItem.ListItem.view.deleteLoggedRecipe(ListItemData.recipeId)
+                                    }
+                                }
+                            ]
+                        }
                     }
                 ]
                 onTriggered: {
@@ -286,7 +343,10 @@ NavigationPane {
                     nav.openEdit(item);
                 }
                 function itemType(data, indexPath) {
-                    return data.header ? "header" : "";
+                    return data.header ? "header" : data.recipeId ? "recipe" : "";
+                }
+                function deleteLoggedRecipe(loggedId) {
+                    _sparky.deleteLoggedRecipe(loggedId);
                 }
                 function deleteEntry(entryId) {
                     _sparky.deleteEntry(entryId);
@@ -328,11 +388,28 @@ NavigationPane {
             nav.pop();
     }
 
-    onPopTransitionEnded: page.destroy()
+    function onRecipeSaved() {
+        if (nav.top.closeWhenRecipeSaved)
+            nav.pop();
+    }
+
+    function showNotice(text) {
+        toast.body = text;
+        toast.show();
+    }
+
+    onPopTransitionEnded: {
+        page.destroy();
+        if (nav.top == diaryPage)
+            _sparky.clearStatus();
+    }
 
     onCreationCompleted: {
         _sparky.diaryChanged.connect(nav.fillList);
         _sparky.foodLogged.connect(nav.onFoodLogged);
+        _sparky.ingredientAdded.connect(nav.onFoodLogged);
+        _sparky.recipeSaved.connect(nav.onRecipeSaved);
+        _sparky.notice.connect(nav.showNotice);
         _sparky.reload();
     }
 }

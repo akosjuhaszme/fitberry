@@ -3,6 +3,7 @@
 #define SPARKYCLIENT_H
 
 #include <QDate>
+#include <QMap>
 #include <QObject>
 #include <QSettings>
 #include <QString>
@@ -37,6 +38,14 @@ class SparkyClient : public QObject
     Q_PROPERTY(QString drinkText READ drinkText NOTIFY waterChanged)
     // Search results. Each item: { title, description, foodId, variantId }
     Q_PROPERTY(QVariantList foods READ foods NOTIFY foodsChanged)
+    // Meals logged on the last days, newest day first. Each item: { header, title } or
+    // { title, description, date, mealTypeId, mealType }
+    Q_PROPERTY(QVariantList recentMeals READ recentMeals NOTIFY recentMealsChanged)
+    // The user's recipes ("meals" on the server). Each item: { id, name, title, description, amount, unit }
+    Q_PROPERTY(QVariantList recipes READ recipes NOTIFY recipesChanged)
+    // Ingredients of the recipe being written. Each item: { index, title, description }
+    Q_PROPERTY(QVariantList recipeFoods READ recipeFoods NOTIFY recipeFoodsChanged)
+    Q_PROPERTY(double recipeKcal READ recipeKcal NOTIFY recipeFoodsChanged)
     // Visible meal types, sorted. Each item: { id, name }
     Q_PROPERTY(QVariantList mealTypes READ mealTypes NOTIFY mealTypesChanged)
 
@@ -80,6 +89,27 @@ public:
     Q_INVOKABLE int suggestedMealIndex() const;
     // Text of the last search, to prefill a new food (empty after a barcode scan).
     Q_INVOKABLE QString lastSearchText() const { return m_scannedCode.isEmpty() ? m_searchTerm : QString(); }
+
+    // Copying a logged meal and recipes (SparkyRecipes.cpp).
+    QVariantList recentMeals() const { return m_recentMeals; }
+    QVariantList recipes() const { return m_recipes; }
+    QVariantList recipeFoods() const;
+    double recipeKcal() const;
+    Q_INVOKABLE void loadRecentMeals();
+    // Copies every food of recentMeals item `meal` into the shown day.
+    Q_INVOKABLE void copyMeal(const QVariantMap &meal, const QString &targetMealTypeId);
+    Q_INVOKABLE void saveMealAsRecipe(const QVariantMap &meal, const QString &recipeName);
+    Q_INVOKABLE void loadRecipes();
+    Q_INVOKABLE void logRecipe(const QVariantMap &recipe, const QString &mealTypeId, double quantity);
+    Q_INVOKABLE void deleteRecipe(const QString &recipeId);
+    // Removes a logged recipe with all its foods from the diary (entries[i].recipeId).
+    Q_INVOKABLE void deleteLoggedRecipe(const QString &loggedId);
+    // The recipe being written: start, add from foods / a new food, remove, save.
+    Q_INVOKABLE void startRecipe();
+    Q_INVOKABLE void addFoodItemToRecipe(int index, double quantity, const QString &unit);
+    Q_INVOKABLE void createFoodForRecipe(const QVariantMap &food, double quantity);
+    Q_INVOKABLE void removeRecipeFood(int index);
+    Q_INVOKABLE void saveRecipe(const QString &name, double servings);
     // Deletes one diary entry (id from entries[i].id), then reloads the day.
     Q_INVOKABLE void deleteEntry(const QString &entryId);
 
@@ -93,6 +123,8 @@ public:
     Q_INVOKABLE void loadPrevDay();
     Q_INVOKABLE void loadNextDay();
     Q_INVOKABLE void reload();
+    // Back on the diary: drops a message that belonged to the closed page.
+    Q_INVOKABLE void clearStatus() { if (!m_busy) setStatus(QString()); }
 
 Q_SIGNALS:
     void settingsChanged();
@@ -104,6 +136,13 @@ Q_SIGNALS:
     void waterChanged();
     void mealTypesChanged();
     void foodLogged();
+    void recentMealsChanged();
+    void recipesChanged();
+    void recipeFoodsChanged();
+    void ingredientAdded();
+    void recipeSaved();
+    // Short result text for a toast.
+    void notice(const QString &text);
 
 public Q_SLOTS:
     // The app came to the foreground.
@@ -125,6 +164,13 @@ private Q_SLOTS:
     void onMealTypesReply();
     void onLogReply();
     void onDeleteReply();
+    void onRecipeNamesReply();
+    void onRecentMealsReply();
+    void onCopyMealReply();
+    void onRecipesReply();
+    void onLogRecipeReply();
+    void onDeleteRecipeReply();
+    void onSaveRecipeReply();
 
 private:
     HttpReply *get(const QString &path);
@@ -138,6 +184,16 @@ private:
     QSettings m_settings;
     void changeDay(const QDate &day);
     bool followToday();
+    // An empty mealTypeId means: into the recipe being written, not the diary.
+    void useFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit);
+    void newFood(const QVariantMap &food, const QString &mealTypeId, double quantity);
+    void addIngredient(const QString &foodId, const QString &variantId, const QString &name,
+                       double quantity, const QString &unit, double kcal);
+    void loadRecipeNames();
+    QString mealSelector(const QString &mealTypeId, const QString &name) const;
+    QString mealTypeName(const QString &mealTypeId) const;
+    HttpReply *sendJson(const QByteArray &method, const QString &path, const QVariantMap &body);
+    static QString failText(const QString &what, HttpReply *reply);
     void saveFood(const QVariantMap &body, const QString &mealTypeId, double quantity, const QString &unit);
     QDate m_date;
     QDate m_today;          // the calendar day at the last check
@@ -179,6 +235,11 @@ private:
     QString m_pendingMeal;
     double m_pendingQuantity;
     QString m_pendingUnit;
+    QVariantMap m_pendingFood;
+    QMap<QString, QString> m_recipeNames; // logged recipe id -> name
+    QVariantList m_recentMeals;
+    QVariantList m_recipes;
+    QVariantList m_recipeFoods;           // server fields + name, kcal
     QVariantList m_mealTypes;
 };
 

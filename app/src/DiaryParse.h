@@ -18,6 +18,8 @@ struct DiaryEntry {
     double carbs;
     double fat;
     QString mealTypeId;
+    QString date;       // yyyy-MM-dd
+    QString recipeId;   // logged recipe this food belongs to (food_entry_meal_id), or empty
 };
 
 // The server stores nutrients per serving_size; the eaten amount is quantity.
