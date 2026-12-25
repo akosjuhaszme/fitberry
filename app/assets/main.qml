@@ -76,6 +76,20 @@ NavigationPane {
         titleBar: TitleBar {
             title: "FitBerry · " + _sparky.dateText
         }
+        // The letters of the phone's own apps. They do not fire while a text field has focus.
+        shortcuts: [
+            Shortcut { key: "s"; onTriggered: if (_sparky.configured) nav.push(searchPageDefinition.createObject()) },
+            Shortcut { key: "n"; onTriggered: _sparky.loadNextDay() },
+            Shortcut { key: "p"; onTriggered: _sparky.loadPrevDay() },
+            Shortcut { key: "g"; onTriggered: _sparky.loadToday() },
+            // W: one drink of water, C: copy a meal, M: recipes, R: refresh.
+            Shortcut { key: "w"; onTriggered: if (_sparky.configured) _sparky.addWater(1) },
+            Shortcut { key: "c"; onTriggered: if (_sparky.configured) nav.push(copyMealPageDefinition.createObject()) },
+            Shortcut { key: "m"; onTriggered: if (_sparky.configured) nav.push(recipesPageDefinition.createObject()) },
+            Shortcut { key: "r"; onTriggered: _sparky.reload() },
+            Shortcut { key: "t"; onTriggered: entryList.scrollToPosition(ScrollPosition.Beginning, ScrollAnimation.Smooth) },
+            Shortcut { key: "b"; onTriggered: entryList.scrollToPosition(ScrollPosition.End, ScrollAnimation.Smooth) }
+        ]
         actions: [
             ActionItem {
                 title: qsTr("Search food")
@@ -120,6 +134,18 @@ NavigationPane {
                 onTriggered: {
                     var page = recipesPageDefinition.createObject();
                     nav.push(page);
+                }
+            },
+            InvokeActionItem {
+                title: qsTr("Share the day")
+                ActionBar.placement: ActionBarPlacement.InOverflow
+                enabled: _sparky.totalText != ""
+                query {
+                    mimeType: "text/plain"
+                    invokeActionId: "bb.action.SHARE"
+                }
+                onTriggered: {
+                    data = nav.dayText();
                 }
             },
             ActionItem {
@@ -364,6 +390,19 @@ NavigationPane {
                 }
             }
         }
+    }
+
+    // The day on screen as plain text, for Remember, BBM, e-mail...
+    function dayText() {
+        var lines = [_sparky.dateText, qsTr("Total: %1").arg(_sparky.totalText)];
+        if (_sparky.macroText != "")
+            lines.push(_sparky.macroText);
+        if (_sparky.waterText != "")
+            lines.push(_sparky.waterText);
+        var list = _sparky.entries;
+        for (var i = 0; i < list.length; ++i)
+            lines.push(list[i].header ? "\n" + list[i].title : "- " + list[i].title + " (" + list[i].description + ")");
+        return lines.join("\n");
     }
 
     function openEdit(item) {
