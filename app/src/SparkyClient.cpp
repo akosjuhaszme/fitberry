@@ -12,6 +12,7 @@
 #include "TlsHttp.h"
 
 #include <bb/data/JsonDataAccess>
+#include <bb/system/Clipboard>
 
 SparkyClient::SparkyClient(QObject *parent)
     : QObject(parent)
@@ -92,11 +93,14 @@ void SparkyClient::checkCertFiles()
     emit settingsChanged();
 }
 
+QString SparkyClient::dayText(const QDate &day)
+{
+    return day == QDate::currentDate() ? tr("Today") : day.toString("yyyy-MM-dd");
+}
+
 QString SparkyClient::dateText() const
 {
-    if (m_date == QDate::currentDate())
-        return tr("Today");
-    return m_date.toString("yyyy-MM-dd");
+    return dayText(m_date);
 }
 
 QString SparkyClient::serverName() const
@@ -191,7 +195,43 @@ HttpReply *SparkyClient::send(const QByteArray &method, const QString &url, cons
     headers << "X-Meal-Model-Version: 2";
     if (!body.isEmpty())
         headers << "Content-Type: application/json";
-    return new HttpReply(method, url, serverName(), headers, body, this);
+    HttpReply *reply = new HttpReply(method, url, serverName(), headers, body, this);
+    // Path only: the query can hold what the user searched for.
+    reply->setProperty("logName", QString::fromLatin1(method) + " " + QUrl(url).path());
+    connect(reply, SIGNAL(finished()), this, SLOT(onAnyReply()));
+    return reply;
+}
+
+void SparkyClient::onAnyReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    QString line = reply->property("logName").toString() + " -> " + QString::number(reply->status()) + ", "
+                   + QString::number(reply->body().size()) + " bytes";
+    if (!reply->ok()) {
+        QString error = reply->errorString();
+        const QString host = QUrl(serverUrl()).host();
+        if (!host.isEmpty())
+            error.replace(host, "(server)");
+        line += ", " + error;
+    }
+    log(line);
+}
+
+void SparkyClient::log(const QString &line)
+{
+    m_log.prepend(QTime::currentTime().toString("HH:mm:ss") + " " + line);
+    while (m_log.size() > 200)
+        m_log.removeLast();
+    emit logChanged();
+}
+
+bool SparkyClient::copyLog()
+{
+    bb::system::Clipboard clipboard;
+    clipboard.clear();
+    return clipboard.insert("text/plain", logText().toUtf8());
 }
 
 HttpReply *SparkyClient::get(const QString &path)
@@ -262,6 +302,9 @@ void SparkyClient::onDiaryReply()
     m_diary = parseDiary(json);
     buildEntries();
     setStatus(m_diary.isEmpty() ? tr("Nothing logged on this day.") : QString());
+    log("diary " + m_date.toString("yyyy-MM-dd") + ": " + QString::number(m_diary.size()) + " foods, "
+        + QString::number(m_entries.size()) + " rows");
+    checkCopied();
     loadRecipeNames();
 }
 
