@@ -113,6 +113,11 @@ Page {
                         contextActions: [
                             ActionSet {
                                 title: ListItemData.title
+                                ActionItem {
+                                    title: qsTr("Edit")
+                                    imageSource: "asset:///images/ic_edit.png"
+                                    onTriggered: recipeItem.ListItem.view.edit(ListItemData.id)
+                                }
                                 DeleteActionItem {
                                     title: qsTr("Delete")
                                     onTriggered: recipeItem.ListItem.view.askDelete(ListItemData.id)
@@ -122,6 +127,9 @@ Page {
                     }
                 }
             ]
+            function edit(recipeId) {
+                recipesPage.editRecipe(recipeId);
+            }
             function askDelete(recipeId) {
                 deleteDialog.recipeId = recipeId;
                 deleteDialog.show();
@@ -136,6 +144,15 @@ Page {
                 logBox.visible = true;
             }
         }
+    }
+    function editRecipe(recipeId) {
+        // The list is read again after saving: the selected item would be outdated.
+        logBox.visible = false;
+        recipesPage.selected = 0;
+        var page = newRecipePageDefinition.createObject();
+        page.editing = true;
+        nav.push(page);
+        _sparky.editRecipe(recipeId);
     }
     function fillRecipes() {
         recipeModel.clear();

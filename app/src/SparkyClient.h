@@ -45,7 +45,10 @@ class SparkyClient : public QObject
     Q_PROPERTY(QVariantList recipes READ recipes NOTIFY recipesChanged)
     // Ingredients of the recipe being written. Each item: { index, title, description }
     Q_PROPERTY(QVariantList recipeFoods READ recipeFoods NOTIFY recipeFoodsChanged)
+    // Sum of the ingredients; -1 when one of them is counted in another unit than its nutrition values.
     Q_PROPERTY(double recipeKcal READ recipeKcal NOTIFY recipeFoodsChanged)
+    // false while the recipe to edit is not loaded (saving now would drop its ingredients).
+    Q_PROPERTY(bool recipeReady READ recipeReady NOTIFY recipeFoodsChanged)
     // Visible meal types, sorted. Each item: { id, name }
     Q_PROPERTY(QVariantList mealTypes READ mealTypes NOTIFY mealTypesChanged)
 
@@ -95,6 +98,7 @@ public:
     QVariantList recipes() const { return m_recipes; }
     QVariantList recipeFoods() const;
     double recipeKcal() const;
+    bool recipeReady() const { return m_recipeReady; }
     Q_INVOKABLE void loadRecentMeals();
     // Copies every food of recentMeals item `meal` into the shown day.
     Q_INVOKABLE void copyMeal(const QVariantMap &meal, const QString &targetMealTypeId);
@@ -104,8 +108,10 @@ public:
     Q_INVOKABLE void deleteRecipe(const QString &recipeId);
     // Removes a logged recipe with all its foods from the diary (entries[i].recipeId).
     Q_INVOKABLE void deleteLoggedRecipe(const QString &loggedId);
-    // The recipe being written: start, add from foods / a new food, remove, save.
+    // The recipe being written: start or load, add from foods / a new food, change, remove, save.
     Q_INVOKABLE void startRecipe();
+    Q_INVOKABLE void editRecipe(const QString &recipeId);
+    Q_INVOKABLE void setRecipeFoodQuantity(int index, double quantity);
     Q_INVOKABLE void addFoodItemToRecipe(int index, double quantity, const QString &unit);
     Q_INVOKABLE void createFoodForRecipe(const QVariantMap &food, double quantity);
     Q_INVOKABLE void removeRecipeFood(int index);
@@ -141,6 +147,8 @@ Q_SIGNALS:
     void recipeFoodsChanged();
     void ingredientAdded();
     void recipeSaved();
+    // editRecipe() has the recipe; its ingredients are in recipeFoods.
+    void recipeLoaded(const QString &name, double servings);
     // Short result text for a toast.
     void notice(const QString &text);
 
@@ -171,6 +179,7 @@ private Q_SLOTS:
     void onLogRecipeReply();
     void onDeleteRecipeReply();
     void onSaveRecipeReply();
+    void onEditRecipeReply();
 
 private:
     HttpReply *get(const QString &path);
@@ -239,7 +248,10 @@ private:
     QMap<QString, QString> m_recipeNames; // logged recipe id -> name
     QVariantList m_recentMeals;
     QVariantList m_recipes;
-    QVariantList m_recipeFoods;           // server fields + name, kcal
+    QVariantList m_recipeFoods;           // server rows + local "_name", "_kcal" (-1 = unknown)
+    QString m_editRecipeId;               // empty = a new recipe
+    bool m_recipeReady;
+    bool m_recipeFoodsEdited;
     QVariantList m_mealTypes;
 };
 
