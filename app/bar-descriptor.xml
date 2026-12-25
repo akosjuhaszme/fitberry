@@ -3,7 +3,8 @@
     <id>com.github.akosjuhaszme.fitberry</id>
     <name>FitBerry</name>
     <versionNumber>0.0.18</versionNumber>
-    <buildId>1</buildId>
+    <buildId>2</buildId>
+    <description>Food diary for your own SparkyFitness server: calories, macros, water, barcode scan and recipes. Alpha version. Requires a rooted phone with Development Mode. Needs a self-hosted SparkyFitness server.</description>
     <author>akosjuhaszme</author>
     <initialWindow>
         <systemChrome>none</systemChrome>
