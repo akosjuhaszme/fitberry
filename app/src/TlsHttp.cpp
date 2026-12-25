@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: MIT
 #include "TlsHttp.h"
+#include "HttpParse.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <pthread.h>
+#include <signal.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
@@ -37,116 +48,6 @@ std::string verifyErr(unsigned flags)
     return "certificate: " + s;
 }
 
-bool iequalsPrefix(const std::string &line, const char *prefix)
-{
-    const size_t n = strlen(prefix);
-    if (line.size() < n)
-        return false;
-    for (size_t i = 0; i < n; ++i) {
-        char a = line[i], b = prefix[i];
-        if (a >= 'A' && a <= 'Z') a = char(a - 'A' + 'a');
-        if (b >= 'A' && b <= 'Z') b = char(b - 'A' + 'a');
-        if (a != b)
-            return false;
-    }
-    return true;
-}
-
-// True once raw holds a whole HTTP answer (Content-Length reached or the last
-// chunk seen). Needed because some servers (MEGA's API) keep the connection
-// open despite "Connection: close", so waiting for EOF would time out.
-// bodyLen < 0 means: no Content-Length header.
-static bool headerInfo(const std::string &raw, size_t *hdrEnd, long long *bodyLen, bool *chunked)
-{
-    const size_t end = raw.find("\r\n\r\n");
-    if (end == std::string::npos)
-        return false;
-    *hdrEnd = end + 4;
-    *bodyLen = -1;
-    *chunked = false;
-    size_t pos = raw.find("\r\n");
-    while (pos != std::string::npos && pos < end) {
-        const size_t next = raw.find("\r\n", pos + 2);
-        const std::string line = raw.substr(pos + 2, (next == std::string::npos ? end : next) - pos - 2);
-        if (iequalsPrefix(line, "content-length:"))
-            *bodyLen = atoll(line.c_str() + 15);
-        else if (iequalsPrefix(line, "transfer-encoding:") && line.find("chunked") != std::string::npos)
-            *chunked = true;
-        pos = next;
-    }
-    return true;
-}
-
-static bool responseComplete(const std::string &raw)
-{
-    size_t hdrEnd = 0;
-    long long bodyLen = -1;
-    bool chunked = false;
-    if (!headerInfo(raw, &hdrEnd, &bodyLen, &chunked))
-        return false;
-    // "204 No Content" has neither a body nor a length header.
-    const size_t sp = raw.find(' ');
-    if (sp != std::string::npos && raw.compare(sp + 1, 3, "204") == 0)
-        return true;
-    if (chunked)
-        return raw.size() >= hdrEnd + 5 && raw.compare(raw.size() - 5, 5, "0\r\n\r\n") == 0
-            && (raw.size() == hdrEnd + 5 || raw.compare(raw.size() - 7, 2, "\r\n") == 0);
-    if (bodyLen >= 0)
-        return (long long)(raw.size() - hdrEnd) >= bodyLen;
-    return false;
-}
-
-// Splits raw response into status + body; decodes chunked transfer encoding.
-bool parseResponse(const std::string &raw, TlsHttpResult *r)
-{
-    const size_t hdrEnd = raw.find("\r\n\r\n");
-    if (hdrEnd == std::string::npos) {
-        r->error = "incomplete HTTP answer";
-        return false;
-    }
-    const std::string head = raw.substr(0, hdrEnd);
-    std::string body = raw.substr(hdrEnd + 4);
-    const size_t sp = head.find(' ');
-    if (head.compare(0, 5, "HTTP/") != 0 || sp == std::string::npos) {
-        r->error = "not an HTTP answer";
-        return false;
-    }
-    r->status = atoi(head.c_str() + sp + 1);
-
-    bool chunked = false;
-    size_t pos = head.find("\r\n");
-    while (pos != std::string::npos) {
-        const size_t next = head.find("\r\n", pos + 2);
-        const std::string line = head.substr(pos + 2, next == std::string::npos ? std::string::npos : next - pos - 2);
-        if (iequalsPrefix(line, "transfer-encoding:") && line.find("chunked") != std::string::npos)
-            chunked = true;
-        pos = next;
-    }
-    if (!chunked) {
-        r->body = body;
-        return true;
-    }
-    std::string out;
-    size_t p = 0;
-    for (;;) {
-        const size_t eol = body.find("\r\n", p);
-        if (eol == std::string::npos)
-            break;
-        const unsigned long len = strtoul(body.c_str() + p, 0, 16);
-        p = eol + 2;
-        if (len == 0)
-            break;
-        if (p + len > body.size()) {
-            r->error = "truncated chunked answer";
-            return false;
-        }
-        out.append(body, p, len);
-        p += len + 2;
-    }
-    r->body = out;
-    return true;
-}
-
 // A fatal alert from the server during/just after the handshake usually means it
 // wants a (valid) client certificate. TLS 1.3 servers send it after our Finished,
 // so it can also show up on the first read.
@@ -159,8 +60,97 @@ std::string alertErr(const char *what, int code, bool haveCert)
                       "into the FitBerry folder in Documents (" + mbedErr(what, code) + ")";
 }
 
-// Mbed TLS is built without MBEDTLS_THREADING_C, so requests are serialised.
+// Mbed TLS is built without MBEDTLS_THREADING_C, so only one thread may be inside it.
+// The lock is let go while a request waits for the network (see the callbacks below):
+// one dead connection must not hold up the other requests or the certificate check
+// in the settings, which runs on the UI thread.
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+// Requests that change something still run one after the other: two drinks of water
+// sent at once could overwrite each other on the server.
+pthread_mutex_t g_writeLock = PTHREAD_MUTEX_INITIALIZER;
+// The resolver's thread safety on BB10 is not documented well enough to rely on.
+pthread_mutex_t g_dnsLock = PTHREAD_MUTEX_INITIALIZER;
+
+const int kConnectTimeoutMs = 15000;
+
+int sendUnlocked(void *ctx, const unsigned char *buf, size_t len)
+{
+    pthread_mutex_unlock(&g_lock);
+    const int ret = mbedtls_net_send(ctx, buf, len);
+    pthread_mutex_lock(&g_lock);
+    return ret;
+}
+
+int recvUnlocked(void *ctx, unsigned char *buf, size_t len, uint32_t timeoutMs)
+{
+    pthread_mutex_unlock(&g_lock);
+    const int ret = mbedtls_net_recv_timeout(ctx, buf, len, timeoutMs);
+    pthread_mutex_lock(&g_lock);
+    return ret;
+}
+
+// connect() to one address, waiting kConnectTimeoutMs at most (the system's own limit
+// is over a minute). Returns the socket, or -1 with *timedOut set.
+int connectOne(const struct addrinfo *a, bool *timedOut)
+{
+    const int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd < 0)
+        return -1;
+    const int flags = fcntl(fd, F_GETFL, 0);
+    bool ok = fd < FD_SETSIZE && flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+    if (ok && connect(fd, a->ai_addr, a->ai_addrlen) != 0) {
+        ok = errno == EINPROGRESS;
+        if (ok) {
+            fd_set w;
+            FD_ZERO(&w);
+            FD_SET(fd, &w);
+            struct timeval tv;
+            tv.tv_sec = kConnectTimeoutMs / 1000;
+            tv.tv_usec = 0;
+            const int n = select(fd + 1, 0, &w, 0, &tv);
+            int err = 0;
+            socklen_t len = sizeof err;
+            *timedOut = n == 0;
+            ok = n > 0 && getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 && err == 0;
+        }
+    }
+    if (!ok || fcntl(fd, F_SETFL, flags) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+// Replaces mbedtls_net_connect(). Returns an error text, empty when connected.
+std::string connectTo(mbedtls_net_context *net, const std::string &name, const std::string &port,
+                      int sendTimeoutMs)
+{
+    signal(SIGPIPE, SIG_IGN); // as mbedtls_net_connect() does: a closed socket is an error, not a crash
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    struct addrinfo *list = 0;
+    pthread_mutex_lock(&g_dnsLock);
+    const int found = getaddrinfo(name.c_str(), port.c_str(), &hints, &list);
+    pthread_mutex_unlock(&g_dnsLock);
+    if (found != 0)
+        return "the server name was not found (is the phone online?)";
+    bool timedOut = false;
+    int fd = -1;
+    for (const struct addrinfo *a = list; a && fd < 0 && !timedOut; a = a->ai_next)
+        fd = connectOne(a, &timedOut);
+    freeaddrinfo(list);
+    if (fd < 0)
+        return timedOut ? "the server did not answer in time" : "could not connect to the server";
+    struct timeval tv;
+    tv.tv_sec = sendTimeoutMs / 1000;
+    tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof tv);
+    net->fd = fd;
+    return std::string();
+}
 
 } // namespace
 
@@ -225,6 +215,9 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                              const std::string &extraCaFile,
                              const std::string &certFile, const std::string &keyFile, int timeoutMs)
 {
+    const bool changes = method != "GET";
+    if (changes)
+        pthread_mutex_lock(&g_writeLock);
     pthread_mutex_lock(&g_lock);
     TlsHttpResult r;
     mbedtls_net_context net;
@@ -267,8 +260,10 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
             ret = mbedtls_x509_crt_parse_file(&ca, extraCaFile.c_str());
             if (ret != 0) { r.error = mbedErr("server CA file (Documents/FitBerry/ca.pem)", ret); break; }
         }
-        ret = mbedtls_net_connect(&net, name.c_str(), port.c_str(), MBEDTLS_NET_PROTO_TCP);
-        if (ret != 0) { r.error = mbedErr("connect", ret); break; }
+        pthread_mutex_unlock(&g_lock);
+        r.error = connectTo(&net, name, port, timeoutMs);
+        pthread_mutex_lock(&g_lock);
+        if (!r.error.empty()) break;
         ret = mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT,
                                           MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
         if (ret != 0) { r.error = mbedErr("config", ret); break; }
@@ -290,7 +285,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         // SNI + certificate name check (DNS name or IP SAN).
         ret = mbedtls_ssl_set_hostname(&ssl, tlsName.empty() ? name.c_str() : tlsName.c_str());
         if (ret != 0) { r.error = mbedErr("hostname", ret); break; }
-        mbedtls_ssl_set_bio(&ssl, &net, mbedtls_net_send, 0, mbedtls_net_recv_timeout);
+        mbedtls_ssl_set_bio(&ssl, &net, sendUnlocked, 0, recvUnlocked);
 
         while ((ret = mbedtls_ssl_handshake(&ssl)) != 0) {
             if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE)
@@ -316,6 +311,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         }
         req += "Connection: close\r\n\r\n";
         req += body;
+        r.sent = true;
         size_t sent = 0;
         while (sent < req.size()) {
             ret = mbedtls_ssl_write(&ssl, (const unsigned char *)req.data() + sent, req.size() - sent);
@@ -346,7 +342,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
             }
             raw.append((const char *)buf, size_t(ret));
             // Stop at the end of the answer: some servers keep the connection open.
-            if (responseComplete(raw))
+            if (httpResponseComplete(raw))
                 break;
             if (raw.size() > 16u * 1024u * 1024u) { r.error = "answer too large"; break; }
         }
@@ -354,7 +350,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
     } while (0);
 
     if (r.error.empty())
-        parseResponse(raw, &r);
+        httpParseResponse(raw, &r.status, &r.body, &r.error);
 
     mbedtls_net_free(&net);
     mbedtls_ssl_free(&ssl);
@@ -365,5 +361,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
     mbedtls_ctr_drbg_free(&drbg);
     mbedtls_entropy_free(&entropy);
     pthread_mutex_unlock(&g_lock);
+    if (changes)
+        pthread_mutex_unlock(&g_writeLock);
     return r;
 }

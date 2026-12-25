@@ -10,6 +10,16 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run
+        run: |
+          cmake -S tests -B build-tests
+          cmake --build build-tests
+          ctest --test-dir build-tests --output-on-failure
   bar:
     name: BB10 app .bar (Docker toolchain)
     runs-on: ubuntu-24.04

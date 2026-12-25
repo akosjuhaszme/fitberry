@@ -50,6 +50,21 @@ void SparkyClient::fail(const QString &text)
     emit notice(text.section('\n', 0, 0));
 }
 
+// A lost answer does not mean that nothing was logged, and a second try would log it
+// twice: say so, and read the diary again so that it can be checked.
+void SparkyClient::logFailed(const QString &what, HttpReply *reply)
+{
+    if (!reply->maybeArrived()) {
+        setStatus(failText(what, reply));
+        return;
+    }
+    const QString text = tr("No answer from the server. It may have been logged all the same: "
+                            "check the diary before you try again.") + "\n" + failText(what, reply);
+    fail(text);
+    reload();
+    m_afterReload = text;
+}
+
 QString SparkyClient::mealTypeName(const QString &mealTypeId) const
 {
     for (int i = 0; i < m_mealTypes.size(); ++i)
@@ -124,6 +139,7 @@ void SparkyClient::loadRecentMeals()
     setStatus(tr("Loading…"));
     HttpReply *reply = get("/api/food-entries/range/" + m_date.addDays(-RECENT_MEAL_DAYS).toString("yyyy-MM-dd")
                            + "/" + m_date.toString("yyyy-MM-dd"));
+    reply->setProperty("seq", ++m_recentMealsSeq);
     connect(reply, SIGNAL(finished()), this, SLOT(onRecentMealsReply()));
 }
 
@@ -133,6 +149,8 @@ void SparkyClient::onRecentMealsReply()
     if (!reply)
         return;
     reply->deleteLater();
+    if (reply->property("seq").toInt() != m_recentMealsSeq)
+        return; // the page was opened again: its foods must not be collected twice
     setBusy(false);
     if (!reply->ok() || reply->status() != 200) {
         setStatus(failText(tr("Could not load the earlier meals"), reply));
@@ -490,7 +508,7 @@ void SparkyClient::onLogRecipeReply()
     setBusy(false);
     setSaving(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
-        fail(failText(tr("Could not log the recipe"), reply));
+        logFailed(tr("Could not log the recipe"), reply);
         return;
     }
     emit notice(tr("Recipe logged"));
@@ -640,10 +658,10 @@ void SparkyClient::setRecipeFoodQuantity(int index, double quantity)
     emit recipeFoodsChanged();
 }
 
-void SparkyClient::addFoodItemToRecipe(int index, double quantity, const QString &unit)
+void SparkyClient::addFoodItemToRecipe(int key, double quantity, const QString &unit)
 {
     if (quantity > 0.0)
-        useFoodItem(index, QString(), quantity, unit);
+        useFoodItem(key, QString(), quantity, unit);
 }
 
 void SparkyClient::createFoodForRecipe(const QVariantMap &food, double quantity)
