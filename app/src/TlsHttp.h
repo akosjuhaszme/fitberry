@@ -14,13 +14,15 @@ struct TlsHttpResult {
     std::string body;      // decoded body (chunked handled)
     std::string error;     // empty on success
     std::string tlsInfo;   // e.g. "TLSv1.3 TLS1-3-AES-128-GCM-SHA256"
-    TlsHttpResult() : status(0) {}
+    bool sent;             // the request (or a part of it) left the phone
+    TlsHttpResult() : status(0), sent(false) {}
 };
 
 // Call once from the main thread before any request.
 bool tlsHttpGlobalInit();
 
-// Blocking; call it from a worker thread. Calls are serialised internally.
+// Blocking; call it from a worker thread. GET requests may run side by side;
+// all other methods run one after the other.
 // method: "GET", "POST", "DELETE", ...
 // headers: full lines without CRLF, e.g. "x-api-key: abc". Content-Length is added for a body.
 // host: "example.com" or "example.com:8443" or "203.0.113.5:9443" (where to connect).

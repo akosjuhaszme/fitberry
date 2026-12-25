@@ -82,14 +82,15 @@ public:
     QVariantList mealTypes() const { return m_mealTypes; }
     Q_INVOKABLE void loadMealTypes();
     // Logs into the day shown on the diary page.
-    // Logs search result foods[index]; an online result is saved to the library first.
+    // Logs the search result whose "index" is key (it stays valid while newer results
+    // replace the list, so the food on screen is the one that is logged); an online result is saved to the library first.
     // Fills foods with recent and frequent foods (search page before typing).
     Q_INVOKABLE void loadRecentFoods();
     // Looks up a scanned EAN/UPC code; the result replaces the search list.
     Q_INVOKABLE void lookupBarcode(const QString &code);
     Q_INVOKABLE void updateEntry(const QString &entryId, double quantity, const QString &unit,
                                  const QString &mealTypeId);
-    Q_INVOKABLE void logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit);
+    Q_INVOKABLE void logFoodItem(int key, const QString &mealTypeId, double quantity, const QString &unit);
     Q_INVOKABLE void logFood(const QString &foodId, const QString &variantId,
                              const QString &mealTypeId, double quantity, const QString &unit);
     // food: name, brand, serving_size, serving_unit, calories, protein, carbs, fat (per serving).
@@ -117,7 +118,7 @@ public:
     Q_INVOKABLE void startRecipe();
     Q_INVOKABLE void editRecipe(const QString &recipeId);
     Q_INVOKABLE void setRecipeFoodQuantity(int index, double quantity);
-    Q_INVOKABLE void addFoodItemToRecipe(int index, double quantity, const QString &unit);
+    Q_INVOKABLE void addFoodItemToRecipe(int key, double quantity, const QString &unit);
     Q_INVOKABLE void createFoodForRecipe(const QVariantMap &food, double quantity);
     Q_INVOKABLE void removeRecipeFood(int index);
     Q_INVOKABLE void saveRecipe(const QString &name, double servings);
@@ -225,7 +226,7 @@ private:
     void changeDay(const QDate &day);
     bool followToday();
     // An empty mealTypeId means: into the recipe being written, not the diary.
-    void useFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit);
+    void useFoodItem(int key, const QString &mealTypeId, double quantity, const QString &unit);
     void newFood(const QVariantMap &food, const QString &mealTypeId, double quantity);
     void addIngredient(const QString &foodId, const QString &variantId, const QString &name,
                        double quantity, const QString &unit, double kcal);
@@ -233,6 +234,9 @@ private:
     QString mealSelector(const QString &mealTypeId, const QString &name) const;
     QString mealTypeName(const QString &mealTypeId) const;
     HttpReply *sendJson(const QByteArray &method, const QString &path, const QVariantMap &body);
+    // Something could not be logged; what: "Could not ..." text.
+    void logFailed(const QString &what, HttpReply *reply);
+    void useSavedFood(const QString &foodId, const QString &variantId);
     static QString failText(const QString &what, HttpReply *reply);
     void saveFood(const QVariantMap &body, const QString &mealTypeId, double quantity, const QString &unit);
     QDate m_date;
@@ -264,7 +268,15 @@ private:
     QString m_searchTerm;
     QVariantList m_localFoods;
     QVariantList m_onlineFoods;
-    QVariantList m_onlineRaw;   // provider food per online item (invalid = already in library)
+    QVariantMap registerFood(const QVariantMap &item, const QVariantMap &raw = QVariantMap());
+    QMap<int, QVariantMap> m_shownFoods; // every result since the search page opened, by "index"
+    QMap<int, QVariantMap> m_onlineRaw;  // provider food of results that are not in the library yet
+    int m_nextFoodKey;
+    int m_recentMealsSeq;
+    // The last food saved to the library: a second try to log it must not save it again.
+    QVariantMap m_savedBody;
+    QString m_savedFoodId;
+    QString m_savedVariantId;
     QString m_localError;
     QString m_onlineError;
     bool m_localDone;

@@ -20,6 +20,8 @@ public:
               const QList<QByteArray> &headers, const QByteArray &body, QObject *parent);
 
     bool ok() const;            // TLS/network fine (any HTTP status)
+    // Failed after the request left the phone: the server may have carried it out.
+    bool maybeArrived() const;
     int status() const;         // HTTP status, 0 if none
     QByteArray body() const;
     QString errorString() const;

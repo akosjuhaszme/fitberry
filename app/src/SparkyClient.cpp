@@ -37,6 +37,8 @@ SparkyClient::SparkyClient(QObject *parent)
     , m_waterKnown(false)
     , m_recipeReady(false)
     , m_recipeFoodsEdited(false)
+    , m_nextFoodKey(0)
+    , m_recentMealsSeq(0)
 {
     checkCertFiles();
 }
@@ -121,6 +123,24 @@ void SparkyClient::saveSettings(const QString &url, const QString &apiKey, const
         u.chop(1);
     if (!u.isEmpty() && !u.startsWith("http://") && !u.startsWith("https://"))
         u = "https://" + u;
+    if (u != serverUrl() || !apiKey.trimmed().isEmpty()) {
+        // Another server or user: nothing learned from the old one is valid.
+        m_mealTypes.clear();
+        m_containerId = 0;
+        m_containersAsked = false;
+        m_drinkText.clear();
+        m_waterKnown = false;
+        m_waterText.clear();
+        m_providersLoaded = false;
+        m_copyBlocked = false;
+        m_recipeNames.clear();
+        m_savedFoodId.clear();
+        m_diary.clear();
+        m_goals.clear();
+        buildEntries();
+        emit waterChanged();
+        emit mealTypesChanged();
+    }
     m_settings.setValue("server/url", u);
     if (!apiKey.trimmed().isEmpty())
         m_settings.setValue("server/apiKey", apiKey.trimmed());
@@ -422,6 +442,8 @@ void SparkyClient::onContainersReply()
     if (!reply)
         return;
     reply->deleteLater();
+    if (!reply->ok())
+        m_containersAsked = false; // no connection: ask again with the next reload
     if (!reply->ok() || reply->status() != 200)
         return; // the server falls back to 250 ml per drink
     bb::data::JsonDataAccess jda;
@@ -495,7 +517,7 @@ void SparkyClient::onAddWaterReply()
     reply->deleteLater();
     const int status = reply->status();
     if (!reply->ok() || (status != 200 && status != 201)) {
-        setStatus(tr("Could not log water: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        logFailed(tr("Could not log water"), reply);
         return;
     }
     // A removal can also delete a linked food entry: refresh the whole day.
@@ -543,7 +565,6 @@ void SparkyClient::searchFoods(const QString &text)
     m_scannedCode.clear();
     m_localFoods.clear();
     m_onlineFoods.clear();
-    m_onlineRaw.clear();
     m_localError.clear();
     m_onlineError.clear();
     m_localDone = false;
@@ -585,7 +606,7 @@ void SparkyClient::onProvidersReply()
         m_providerId.clear();
         m_providerType = "openfoodfacts";
         m_providerName = "OpenFoodFacts";
-        m_providersLoaded = true;
+        m_providersLoaded = reply->ok(); // no connection: ask again with the next search
         searchOnline();
         return;
     }
@@ -680,7 +701,7 @@ void SparkyClient::onFoodsReply()
     }
     const QVariantList list = answer.value("foods").toList();
     for (int i = 0; i < list.size(); ++i)
-        m_localFoods.append(foodItem(list.at(i).toMap(), QString()));
+        m_localFoods.append(registerFood(foodItem(list.at(i).toMap(), QString())));
     rebuildFoods();
 }
 
@@ -713,12 +734,10 @@ void SparkyClient::onOnlineReply()
         const QVariantMap f = list.at(i).toMap();
         QVariantMap item = foodItem(f, m_providerName.isEmpty() ? tr("online") : m_providerName);
         if (!f.value("id").toString().isEmpty() && !f.value("default_variant").toMap().value("id").toString().isEmpty()) {
-            m_onlineFoods.append(item); // already a library food
-            m_onlineRaw.append(QVariant());
+            m_onlineFoods.append(registerFood(item)); // already a library food
         } else {
             item["foodId"] = QString();
-            m_onlineFoods.append(item);
-            m_onlineRaw.append(f);
+            m_onlineFoods.append(registerFood(item, f));
         }
     }
     rebuildFoods();
@@ -741,7 +760,6 @@ void SparkyClient::lookupBarcode(const QString &code)
     m_scannedCode = digits;
     m_localFoods.clear();
     m_onlineFoods.clear();
-    m_onlineRaw.clear();
     m_localError.clear();
     m_onlineError.clear();
     m_localDone = false;
@@ -774,15 +792,15 @@ void SparkyClient::onBarcodeReply()
         setStatus(tr("No food found for barcode %1. You can add it with \"New food\".").arg(m_searchTerm));
         return;
     }
+    m_scannedCode.clear(); // found: a new food typed in now is another one
     const bool inLibrary = !f.value("id").toString().isEmpty()
                            && !f.value("default_variant").toMap().value("id").toString().isEmpty();
     if (inLibrary) {
-        m_localFoods.append(foodItem(f, tr("barcode")));
+        m_localFoods.append(registerFood(foodItem(f, tr("barcode"))));
     } else {
         QVariantMap item = foodItem(f, answer.value("source").toString());
         item["foodId"] = QString();
-        m_onlineFoods.append(item);
-        m_onlineRaw.append(f);
+        m_onlineFoods.append(registerFood(item, f));
     }
     rebuildFoods();
 }
@@ -794,11 +812,12 @@ void SparkyClient::loadRecentFoods()
         return;
     followToday();
     m_scannedCode.clear();
+    m_shownFoods.clear();
+    m_onlineRaw.clear();
     ++m_searchSeq;
     m_searchTerm.clear();
     m_localFoods.clear();
     m_onlineFoods.clear();
-    m_onlineRaw.clear();
     m_localError.clear();
     m_onlineError.clear();
     m_localDone = false;
@@ -835,7 +854,7 @@ void SparkyClient::onRecentReply()
             if (id.isEmpty() || seen.contains(id))
                 continue;
             seen << id;
-            m_localFoods.append(foodItem(f, l == 0 ? tr("recent") : tr("frequent")));
+            m_localFoods.append(registerFood(foodItem(f, l == 0 ? tr("recent") : tr("frequent"))));
         }
     }
     if (m_localFoods.isEmpty())
@@ -889,7 +908,20 @@ void SparkyClient::onUpdateEntryReply()
     reload();
 }
 
-// Local results first, then online ones; each item carries its index for logFoodItem().
+// Gives a search result the key that logFoodItem() takes. raw: the provider's food
+// when it is not in the user's library yet.
+QVariantMap SparkyClient::registerFood(const QVariantMap &item, const QVariantMap &raw)
+{
+    QVariantMap m = item;
+    m["index"] = m_nextFoodKey;
+    m_shownFoods.insert(m_nextFoodKey, m);
+    if (!raw.isEmpty())
+        m_onlineRaw.insert(m_nextFoodKey, raw);
+    ++m_nextFoodKey;
+    return m;
+}
+
+// Local results first, then online ones.
 void SparkyClient::rebuildFoods()
 {
     m_foods.clear();
@@ -897,11 +929,6 @@ void SparkyClient::rebuildFoods()
         m_foods.append(m_localFoods.at(i));
     for (int i = 0; i < m_onlineFoods.size(); ++i)
         m_foods.append(m_onlineFoods.at(i));
-    for (int i = 0; i < m_foods.size(); ++i) {
-        QVariantMap m = m_foods.at(i).toMap();
-        m["index"] = i;
-        m_foods[i] = m;
-    }
     const bool done = m_localDone && m_onlineDone;
     QStringList notes;
     if (!m_localError.isEmpty())
@@ -920,17 +947,17 @@ void SparkyClient::rebuildFoods()
     emit foodsChanged();
 }
 
-void SparkyClient::logFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit)
+void SparkyClient::logFoodItem(int key, const QString &mealTypeId, double quantity, const QString &unit)
 {
     if (!mealTypeId.isEmpty())
-        useFoodItem(index, mealTypeId, quantity, unit);
+        useFoodItem(key, mealTypeId, quantity, unit);
 }
 
-void SparkyClient::useFoodItem(int index, const QString &mealTypeId, double quantity, const QString &unit)
+void SparkyClient::useFoodItem(int key, const QString &mealTypeId, double quantity, const QString &unit)
 {
-    if (m_saving || index < 0 || index >= m_foods.size())
+    if (m_saving || !m_shownFoods.contains(key))
         return; // saving: a second tap must not log the food twice
-    const QVariantMap item = m_foods.at(index).toMap();
+    const QVariantMap item = m_shownFoods.value(key);
     if (!item.value("foodId").toString().isEmpty()) {
         if (mealTypeId.isEmpty())
             addIngredient(item.value("foodId").toString(), item.value("variantId").toString(),
@@ -940,11 +967,10 @@ void SparkyClient::useFoodItem(int index, const QString &mealTypeId, double quan
             logFood(item.value("foodId").toString(), item.value("variantId").toString(), mealTypeId, quantity, unit);
         return;
     }
-    const int online = index - m_localFoods.size();
-    if (online < 0 || online >= m_onlineRaw.size() || !m_onlineRaw.at(online).isValid())
+    if (!m_onlineRaw.contains(key))
         return;
     // Save the provider's food into the user's library first, as the web app does.
-    const QVariantMap f = m_onlineRaw.at(online).toMap();
+    const QVariantMap f = m_onlineRaw.value(key);
     const QVariantMap v = f.value("default_variant").toMap();
     QVariantMap body;
     body["name"] = f.value("name");
@@ -1012,13 +1038,17 @@ int SparkyClient::suggestedMealIndex() const
 
 void SparkyClient::saveFood(const QVariantMap &body, const QString &mealTypeId, double quantity, const QString &unit)
 {
-    QByteArray json;
-    bb::data::JsonDataAccess jda;
-    jda.saveToBuffer(QVariant(body), &json);
     m_pendingMeal = mealTypeId;
     m_pendingQuantity = quantity;
     m_pendingUnit = unit;
     m_pendingFood = body;
+    if (!m_savedFoodId.isEmpty() && body == m_savedBody) {
+        useSavedFood(m_savedFoodId, m_savedVariantId);
+        return;
+    }
+    QByteArray json;
+    bb::data::JsonDataAccess jda;
+    jda.saveToBuffer(QVariant(body), &json);
     setBusy(true);
     setSaving(true);
     setStatus(tr("Saving the food to your library…"));
@@ -1052,6 +1082,15 @@ void SparkyClient::onSaveFoodReply()
     QString variantId = food.value("default_variant").toMap().value("id").toString();
     if (variantId.isEmpty())
         variantId = food.value("default_variant_id").toString();
+    m_savedBody = m_pendingFood;
+    m_savedFoodId = foodId;
+    m_savedVariantId = variantId;
+    useSavedFood(foodId, variantId);
+}
+
+// The food of saveFood() is in the library: on to the diary or the recipe.
+void SparkyClient::useSavedFood(const QString &foodId, const QString &variantId)
+{
     if (m_pendingMeal.isEmpty()) {
         addIngredient(foodId, variantId, m_pendingFood.value("name").toString(), m_pendingQuantity, m_pendingUnit,
                       scaledValue(m_pendingFood.value("calories").toDouble(), m_pendingQuantity,
@@ -1134,7 +1173,9 @@ void SparkyClient::onLogReply()
     setSaving(false);
     const int status = reply->status();
     if (!reply->ok() || (status != 200 && status != 201)) {
-        setStatus(tr("Could not log the food: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        if (reply->ok())
+            m_savedFoodId.clear(); // refused: perhaps the food is gone, save it again next time
+        logFailed(tr("Could not log the food"), reply);
         return;
     }
     setStatus(tr("Logged."));

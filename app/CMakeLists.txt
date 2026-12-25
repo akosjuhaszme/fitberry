@@ -22,7 +22,7 @@ add_library(mbedtls_bundled STATIC ${MBEDTLS_SOURCES})
 target_include_directories(mbedtls_bundled PUBLIC "${MBEDTLS_DIR}/include" PRIVATE "${MBEDTLS_DIR}/library")
 
 qt4_wrap_cpp(MOC_SOURCES src/SparkyClient.h src/HttpReply.h)
-add_executable(fitberry src/main.cpp src/SparkyClient.cpp src/SparkyRecipes.cpp src/DiaryParse.cpp src/HttpReply.cpp src/TlsHttp.cpp ${MOC_SOURCES})
+add_executable(fitberry src/main.cpp src/SparkyClient.cpp src/SparkyRecipes.cpp src/DiaryParse.cpp src/HttpReply.cpp src/TlsHttp.cpp src/HttpParse.cpp ${MOC_SOURCES})
 target_include_directories(fitberry PRIVATE src)
 target_link_libraries(fitberry PRIVATE
     bbcascades bbcascadesmultimedia bbsystem bbdata bb QtDeclarative QtScript QtSvg QtSql QtXmlPatterns QtGui QtNetwork mbedtls_bundled socket QtCore)
