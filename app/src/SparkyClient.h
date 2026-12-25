@@ -66,6 +66,7 @@ public:
     QString logText() const { return m_log.join("\n"); }
     Q_INVOKABLE bool copyLog();
     QString dateText() const;
+    void log(const QString &line);
     QString totalText() const { return m_totalText; }
     QVariantList entries() const { return m_entries; }
     QString macroText() const { return m_macroText; }
@@ -200,7 +201,6 @@ private:
     QString m_certText;
     QSettings m_settings;
     // Newest line first. Never log the API key, the server address or food names.
-    void log(const QString &line);
     void checkCopied();
     void copyFoodByFood();
     void copyNextFood();

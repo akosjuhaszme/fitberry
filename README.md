@@ -4,12 +4,14 @@ Native BlackBerry 10 (Cascades) client for a **self-hosted [SparkyFitness](https
 
 FitBerry only talks to the SparkyFitness HTTP API (with an API key, header `x-api-key`); it contains no SparkyFitness code.
 
-Status: **0.0.17 alpha** — food diary grouped by meal with kcal and macros against your goals, water intake, food search (your library + Open Food Facts), barcode scan, recent/top foods, adding your own food, copying an earlier meal, your own recipes (SparkyFitness "meals"), logging, editing and deleting entries. Server settings and About are in the swipe-down menu. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
+Status: **0.0.18 alpha** — food diary grouped by meal with kcal and macros against your goals, water intake, food search (your library + Open Food Facts), barcode scan, recent/top foods, adding your own food, copying an earlier meal, your own recipes (SparkyFitness "meals"), logging, editing and deleting entries. Server settings and About are in the swipe-down menu. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
 
 <p>
   <img src="docs/screenshots/diary.png" width="360" alt="Food diary of the day with calories, macros and water">
   <img src="docs/screenshots/food-search.png" width="360" alt="Food search with Open Food Facts results">
 </p>
+
+Keys: S search food, N next day, P previous day, G today, W one drink of water, C copy a meal, M recipes, R refresh, T top, B bottom. The Active Frame shows the calories, macros and water of the day that is open, and *Share the day* sends them to Remember, BBM or e-mail.
 
 Requires a rooted BlackBerry 10 phone with Development Mode to sideload the unsigned `.bar` from the CI artifact `fitberry-dev-bar`.
 
