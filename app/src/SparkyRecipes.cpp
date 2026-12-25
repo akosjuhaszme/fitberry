@@ -210,7 +210,10 @@ void SparkyClient::onCopyMealReply()
     setBusy(false);
     setSaving(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
-        setStatus(failText(tr("Could not copy the meal"), reply));
+        QString e = failText(tr("Could not copy the meal"), reply);
+        if (!reply->ok())
+            e += "\n" + tr("It may have arrived all the same. Trying again does not double it.");
+        setStatus(e);
         return;
     }
     bb::data::JsonDataAccess jda;
@@ -247,6 +250,7 @@ void SparkyClient::checkCopied()
     if (missing > 0)
         setStatus(tr("The server copied the meal, but %1 of its foods are not in the diary it sent. "
                      "Please send the log (swipe down, Log).").arg(missing));
+    m_diaryStatus = m_diaryStatus || missing > 0;
 }
 
 void SparkyClient::saveMealAsRecipe(const QVariantMap &meal, const QString &recipeName)

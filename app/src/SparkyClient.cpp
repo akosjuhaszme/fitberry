@@ -21,6 +21,7 @@ SparkyClient::SparkyClient(QObject *parent)
     , m_today(m_date)
     , m_busy(false)
     , m_saving(false)
+    , m_diaryStatus(false)
     , m_searchSeq(0)
     , m_localDone(true)
     , m_onlineDone(true)
@@ -291,6 +292,10 @@ void SparkyClient::onDiaryReply()
             setStatus(tr("The server refused the API key (HTTP %1).").arg(status));
         else
             setStatus(tr("Could not load the diary: %1 (HTTP %2)").arg(reply->errorString()).arg(status));
+        if (!m_copiedIds.isEmpty() && m_copyDay == m_date)
+            setStatus(tr("The meal was copied, but the diary could not be read again, so the list is old. "
+                         "Try Refresh in the menu.") + "\n" + m_status);
+        m_diaryStatus = true;
         return;
     }
     bb::data::JsonDataAccess jda;
@@ -302,6 +307,7 @@ void SparkyClient::onDiaryReply()
     m_diary = parseDiary(json);
     buildEntries();
     setStatus(m_diary.isEmpty() ? tr("Nothing logged on this day.") : QString());
+    m_diaryStatus = true;
     log("diary " + m_date.toString("yyyy-MM-dd") + ": " + QString::number(m_diary.size()) + " foods, "
         + QString::number(m_entries.size()) + " rows");
     checkCopied();
@@ -511,6 +517,7 @@ void SparkyClient::setSaving(bool s)
 
 void SparkyClient::setStatus(const QString &s)
 {
+    m_diaryStatus = false;
     if (m_status == s)
         return;
     m_status = s;

@@ -133,8 +133,9 @@ public:
     Q_INVOKABLE void loadPrevDay();
     Q_INVOKABLE void loadNextDay();
     Q_INVOKABLE void reload();
-    // Back on the diary: drops a message that belonged to the closed page.
-    Q_INVOKABLE void clearStatus() { if (!m_busy) setStatus(QString()); }
+    // Back on the diary: drops a message that belonged to the closed page,
+    // but never one about the diary itself (its reload can fail before the page is gone).
+    Q_INVOKABLE void clearStatus() { if (!m_busy && !m_diaryStatus) setStatus(QString()); }
 
 Q_SIGNALS:
     void settingsChanged();
@@ -225,6 +226,7 @@ private:
     bool m_busy;
     bool m_saving;
     QString m_status;
+    bool m_diaryStatus; // m_status is about loading the diary
     QString m_totalText;
     QVariantList m_entries;
     QVariantList m_foods;
