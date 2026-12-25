@@ -37,7 +37,17 @@ QString SparkyClient::failText(const QString &what, HttpReply *reply)
     QString e = tr("%1: %2 (HTTP %3)").arg(what, reply->errorString()).arg(reply->status());
     if (!reply->body().isEmpty())
         e += " " + QString::fromUtf8(reply->body().left(200));
+    else if (reply->status() == 404) // SparkyFitness explains its own 404s
+        e += "\n" + tr("Probably a gateway in front of your server does not let this through: %1")
+                        .arg(reply->property("logName").toString());
     return e;
+}
+
+// A failed action: on the page, and as a toast because the line on the page is easy to miss.
+void SparkyClient::fail(const QString &text)
+{
+    setStatus(text);
+    emit notice(text.section('\n', 0, 0));
 }
 
 QString SparkyClient::mealTypeName(const QString &mealTypeId) const
@@ -108,6 +118,7 @@ void SparkyClient::loadRecentMeals()
         return;
     followToday();
     m_recentMeals.clear();
+    m_recentFoods.clear();
     emit recentMealsChanged();
     setBusy(true);
     setStatus(tr("Loading…"));
@@ -150,10 +161,12 @@ void SparkyClient::onRecentMealsReply()
             m["date"] = e.date;
             m["mealTypeId"] = e.mealTypeId;
             m["mealType"] = e.mealType;
+            m["key"] = key;
             meals.insert(key, m);
             keysOfDay[e.date] << key;
         }
         foods[key] << e.name;
+        m_recentFoods[key] << e;
         kcal[key] += e.kcal;
     }
     m_recentMeals.clear();
@@ -195,10 +208,110 @@ void SparkyClient::copyMeal(const QVariantMap &meal, const QString &targetMealTy
     setStatus(tr("Copying…"));
     m_copiedIds.clear();
     m_copyDay = m_date;
+    m_copyKey = meal.value("key").toString();
+    m_copyMealTypeId = targetMealTypeId;
     m_copyPlace = dayText(m_date) + ", " + mealTypeName(targetMealTypeId);
     log("copy " + body.value("sourceDate").toString() + " " + source + " to "
         + body.value("targetDate").toString() + " " + target);
-    connect(sendJson("POST", "/api/food-entries/copy", body), SIGNAL(finished()), this, SLOT(onCopyMealReply()));
+    if (m_copyBlocked)
+        copyFoodByFood();
+    else
+        connect(sendJson("POST", "/api/food-entries/copy", body), SIGNAL(finished()), this, SLOT(onCopyMealReply()));
+}
+
+// The copy request does not get through (404): log the foods one by one, with the
+// same request as a food from the search. Like the server's copy it leaves out foods
+// that the target meal already has. Foods of a logged recipe arrive as single foods.
+void SparkyClient::copyFoodByFood()
+{
+    m_copyQueue.clear();
+    m_copyDone = m_copySkipped = m_copyGone = 0;
+    const QList<DiaryEntry> foods = m_recentFoods.value(m_copyKey);
+    const QList<DiaryEntry> present = m_diary
+        + m_recentFoods.value(m_copyDay.toString("yyyy-MM-dd") + "/" + m_copyMealTypeId);
+    for (int i = 0; i < foods.size(); ++i) {
+        const DiaryEntry &e = foods.at(i);
+        if (e.foodId.isEmpty() || e.quantity <= 0.0) {
+            ++m_copyGone;
+            continue;
+        }
+        bool there = false;
+        for (int d = 0; d < present.size() && !there; ++d) {
+            const DiaryEntry &t = present.at(d);
+            there = t.foodId == e.foodId && t.variantId == e.variantId && t.mealTypeId == m_copyMealTypeId
+                    && t.recipeId.isEmpty();
+        }
+        if (there) {
+            ++m_copySkipped;
+            continue;
+        }
+        QVariantMap body;
+        body["food_id"] = e.foodId;
+        if (!e.variantId.isEmpty())
+            body["variant_id"] = e.variantId;
+        body["meal_type_id"] = m_copyMealTypeId;
+        body["quantity"] = e.quantity;
+        body["unit"] = e.unit;
+        body["entry_date"] = m_copyDay.toString("yyyy-MM-dd");
+        m_copyQueue.append(body);
+    }
+    log("copy food by food: " + QString::number(m_copyQueue.size()) + " to log, " + QString::number(m_copySkipped)
+        + " already there, " + QString::number(m_copyGone) + " not in the library");
+    copyNextFood();
+}
+
+void SparkyClient::copyNextFood()
+{
+    if (m_copyQueue.isEmpty()) {
+        finishFoodCopy(QString());
+        return;
+    }
+    const QVariantMap body = m_copyQueue.takeFirst().toMap();
+    connect(sendJson("POST", "/api/food-entries/", body), SIGNAL(finished()), this, SLOT(onCopyFoodReply()));
+}
+
+void SparkyClient::onCopyFoodReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
+        finishFoodCopy(failText(tr("Copying stopped"), reply));
+        return;
+    }
+    bb::data::JsonDataAccess jda;
+    const QString id = jda.loadFromBuffer(reply->body()).toMap().value("id").toString();
+    if (!id.isEmpty())
+        m_copiedIds << id;
+    ++m_copyDone;
+    copyNextFood();
+}
+
+void SparkyClient::finishFoodCopy(const QString &problem)
+{
+    setBusy(false);
+    setSaving(false);
+    const int left = m_copyQueue.size() + (problem.isEmpty() ? 0 : 1);
+    m_copyQueue.clear();
+    const QString gone = m_copyGone > 0 ? "\n" + tr("%1 foods are no longer in your library and were left out.")
+                                                     .arg(m_copyGone) : QString();
+    if (!problem.isEmpty()) {
+        const QString text = tr("%1 foods copied, %2 not.").arg(m_copyDone).arg(left) + "\n" + problem;
+        fail(text);
+        reload(); // the next try must know which foods arrived
+        m_afterReload = text;
+        return;
+    }
+    if (m_copyDone == 0) {
+        fail((m_copySkipped > 0 ? tr("Nothing was copied: these foods are already in %1.").arg(m_copyPlace)
+                                : tr("Nothing was copied.")) + gone);
+        return;
+    }
+    emit notice((m_copyDone == 1 ? tr("1 food copied to %1").arg(m_copyPlace)
+                                 : tr("%1 foods copied to %2").arg(m_copyDone).arg(m_copyPlace)) + gone);
+    emit foodLogged();
+    reload();
 }
 
 void SparkyClient::onCopyMealReply()
@@ -207,13 +320,18 @@ void SparkyClient::onCopyMealReply()
     if (!reply)
         return;
     reply->deleteLater();
+    if (reply->ok() && reply->status() == 404) {
+        m_copyBlocked = true;
+        copyFoodByFood();
+        return;
+    }
     setBusy(false);
     setSaving(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
         QString e = failText(tr("Could not copy the meal"), reply);
         if (!reply->ok())
             e += "\n" + tr("It may have arrived all the same. Trying again does not double it.");
-        setStatus(e);
+        fail(e);
         return;
     }
     bb::data::JsonDataAccess jda;
@@ -221,7 +339,7 @@ void SparkyClient::onCopyMealReply()
     const int count = made.size();
     log("copy: the server created " + QString::number(count) + " foods");
     if (count == 0) {
-        setStatus(tr("Nothing was copied: these foods are already in %1.").arg(m_copyPlace));
+        fail(tr("Nothing was copied: these foods are already in %1.").arg(m_copyPlace));
         return;
     }
     for (int i = 0; i < count; ++i) {
@@ -289,7 +407,7 @@ void SparkyClient::onRecipesReply()
     reply->deleteLater();
     setBusy(false);
     if (!reply->ok() || reply->status() != 200) {
-        setStatus(failText(tr("Could not load the recipes"), reply));
+        fail(failText(tr("Could not load the recipes"), reply));
         return;
     }
     bb::data::JsonDataAccess jda;
@@ -372,7 +490,7 @@ void SparkyClient::onLogRecipeReply()
     setBusy(false);
     setSaving(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
-        setStatus(failText(tr("Could not log the recipe"), reply));
+        fail(failText(tr("Could not log the recipe"), reply));
         return;
     }
     emit notice(tr("Recipe logged"));
@@ -397,7 +515,7 @@ void SparkyClient::onDeleteRecipeReply()
     reply->deleteLater();
     setBusy(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 204)) {
-        setStatus(failText(tr("Could not delete the recipe"), reply));
+        fail(failText(tr("Could not delete the recipe"), reply));
         return;
     }
     loadRecipes();
@@ -440,7 +558,7 @@ void SparkyClient::onEditRecipeReply()
     if (reply->property("recipeId").toString() != m_editRecipeId || m_recipeReady)
         return; // another recipe is open by now
     if (!reply->ok() || reply->status() != 200) {
-        setStatus(failText(tr("Could not load the recipe"), reply));
+        fail(failText(tr("Could not load the recipe"), reply));
         return;
     }
     bb::data::JsonDataAccess jda;
@@ -605,7 +723,7 @@ void SparkyClient::onSaveRecipeReply()
     setBusy(false);
     setSaving(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
-        setStatus(failText(tr("Could not save the recipe"), reply));
+        fail(failText(tr("Could not save the recipe"), reply));
         return;
     }
     setStatus(QString());

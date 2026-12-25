@@ -32,6 +32,8 @@ QList<DiaryEntry> parseDiary(const QVariant &json)
         e.carbs = scaledValue(m.value("carbs").toDouble(), e.quantity, serving);
         e.fat = scaledValue(m.value("fat").toDouble(), e.quantity, serving);
         e.mealTypeId = m.value("meal_type_id").toString();
+        e.foodId = m.value("food_id").toString();
+        e.variantId = m.value("variant_id").toString();
         e.date = m.value("entry_date").toString().left(10);
         e.recipeId = m.value("food_entry_meal_id").toString();
         out.append(e);

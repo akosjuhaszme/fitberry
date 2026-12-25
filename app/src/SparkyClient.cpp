@@ -22,6 +22,10 @@ SparkyClient::SparkyClient(QObject *parent)
     , m_busy(false)
     , m_saving(false)
     , m_diaryStatus(false)
+    , m_copyDone(0)
+    , m_copySkipped(0)
+    , m_copyGone(0)
+    , m_copyBlocked(false)
     , m_searchSeq(0)
     , m_localDone(true)
     , m_onlineDone(true)
@@ -306,7 +310,9 @@ void SparkyClient::onDiaryReply()
     }
     m_diary = parseDiary(json);
     buildEntries();
-    setStatus(m_diary.isEmpty() ? tr("Nothing logged on this day.") : QString());
+    setStatus(!m_afterReload.isEmpty() ? m_afterReload
+              : m_diary.isEmpty() ? tr("Nothing logged on this day.") : QString());
+    m_afterReload.clear();
     m_diaryStatus = true;
     log("diary " + m_date.toString("yyyy-MM-dd") + ": " + QString::number(m_diary.size()) + " foods, "
         + QString::number(m_entries.size()) + " rows");

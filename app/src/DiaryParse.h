@@ -18,6 +18,8 @@ struct DiaryEntry {
     double carbs;
     double fat;
     QString mealTypeId;
+    QString foodId;     // empty when the food was deleted from the library
+    QString variantId;
     QString date;       // yyyy-MM-dd
     QString recipeId;   // logged recipe this food belongs to (food_entry_meal_id), or empty
 };

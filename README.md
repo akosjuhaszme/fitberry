@@ -4,7 +4,7 @@ Native BlackBerry 10 (Cascades) client for a **self-hosted [SparkyFitness](https
 
 FitBerry only talks to the SparkyFitness HTTP API (with an API key, header `x-api-key`); it contains no SparkyFitness code.
 
-Status: **0.0.16 alpha** — food diary grouped by meal with kcal and macros against your goals, water intake, food search (your library + Open Food Facts), barcode scan, recent/top foods, adding your own food, copying an earlier meal, your own recipes (SparkyFitness "meals"), logging, editing and deleting entries. Server settings and About are in the swipe-down menu. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
+Status: **0.0.17 alpha** — food diary grouped by meal with kcal and macros against your goals, water intake, food search (your library + Open Food Facts), barcode scan, recent/top foods, adding your own food, copying an earlier meal, your own recipes (SparkyFitness "meals"), logging, editing and deleting entries. Server settings and About are in the swipe-down menu. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
 
 <p>
   <img src="docs/screenshots/diary.png" width="360" alt="Food diary of the day with calories, macros and water">
@@ -40,6 +40,9 @@ ssl_verify_client on;
 location /api/ { proxy_pass http://127.0.0.1:3004; }
 location / { return 404; }
 ```
+If your proxy lets only some paths through, recipes need these too:
+`GET, POST /api/meals`, `POST /api/meals/create-meal-from-diary`, `GET, PUT, DELETE /api/meals/{id}`, `POST /api/food-entry-meals`, `GET /api/food-entry-meals/by-date/{date}`, `DELETE /api/food-entry-meals/{id}`. `POST /api/food-entries/copy` is optional: without it FitBerry copies a meal food by food.
+
 Caddy: `tls { client_auth { mode require_and_verify  trusted_ca_cert_file /etc/fitberry/ca.pem } }`.
 
 On the phone, copy `client.pem` and `client.key` (PEM, key **unencrypted**; not .p12) into `Documents/FitBerry/` (`/accounts/1000/shared/documents/FitBerry/`), then open FitBerry's settings and tap Save: the settings box shows whether the certificate is in use. FitBerry never copies or logs the key. Without the files it connects without a client certificate.
