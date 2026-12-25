@@ -182,6 +182,7 @@ private Q_SLOTS:
     void onRecipeNamesReply();
     void onRecentMealsReply();
     void onCopyMealReply();
+    void onCopyFoodReply();
     void onRecipesReply();
     void onLogRecipeReply();
     void onDeleteRecipeReply();
@@ -201,12 +202,26 @@ private:
     // Newest line first. Never log the API key, the server address or food names.
     void log(const QString &line);
     void checkCopied();
+    void copyFoodByFood();
+    void copyNextFood();
+    void finishFoodCopy(const QString &problem);
+    void fail(const QString &text);
     static QString dayText(const QDate &day);
     QStringList m_log;
     // The last copy, until the diary was read again: ids the server created, their day and meal.
     QStringList m_copiedIds;
     QDate m_copyDay;
     QString m_copyPlace;
+    // Copying food by food, for servers whose gateway blocks the copy request.
+    QMap<QString, QList<DiaryEntry> > m_recentFoods; // recentMeals[i].key -> its foods
+    QString m_copyKey;
+    QString m_copyMealTypeId;
+    QVariantList m_copyQueue;   // request bodies still to send
+    QString m_afterReload;      // message to show again once the diary was read
+    int m_copyDone;
+    int m_copySkipped;
+    int m_copyGone;             // foods deleted from the library: cannot be logged again
+    bool m_copyBlocked;         // the copy request got a 404 before in this session
     void changeDay(const QDate &day);
     bool followToday();
     // An empty mealTypeId means: into the recipe being written, not the diary.
