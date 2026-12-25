@@ -29,6 +29,8 @@ SparkyClient::SparkyClient(QObject *parent)
     , m_containersAsked(false)
     , m_waterMl(0.0)
     , m_waterKnown(false)
+    , m_recipeReady(false)
+    , m_recipeFoodsEdited(false)
 {
     checkCertFiles();
 }

@@ -373,8 +373,71 @@ void SparkyClient::onDeleteRecipeReply()
 
 void SparkyClient::startRecipe()
 {
+    m_editRecipeId.clear();
     m_recipeFoods.clear();
+    m_recipeFoodsEdited = false;
+    m_recipeReady = true;
     emit recipeFoodsChanged();
+}
+
+// Loads the recipe afresh: it may have been changed in the web app since the list was read.
+void SparkyClient::editRecipe(const QString &recipeId)
+{
+    if (!configured() || recipeId.isEmpty())
+        return;
+    startRecipe();
+    m_editRecipeId = recipeId;
+    m_recipeReady = false;
+    emit recipeFoodsChanged();
+    setBusy(true);
+    setStatus(tr("Loading…"));
+    HttpReply *reply = get("/api/meals/" + idPath(recipeId));
+    reply->setProperty("recipeId", recipeId);
+    connect(reply, SIGNAL(finished()), this, SLOT(onEditRecipeReply()));
+}
+
+void SparkyClient::onEditRecipeReply()
+{
+    HttpReply *reply = qobject_cast<HttpReply *>(sender());
+    if (!reply)
+        return;
+    reply->deleteLater();
+    setBusy(false);
+    if (reply->property("recipeId").toString() != m_editRecipeId || m_recipeReady)
+        return; // another recipe is open by now
+    if (!reply->ok() || reply->status() != 200) {
+        setStatus(failText(tr("Could not load the recipe"), reply));
+        return;
+    }
+    bb::data::JsonDataAccess jda;
+    const QVariantMap r = jda.loadFromBuffer(reply->body()).toMap();
+    if (jda.hasError() || r.value("id").toString().isEmpty() || r.value("foods").type() != QVariant::List) {
+        setStatus(tr("The server sent an answer FitBerry cannot read."));
+        return;
+    }
+    const QVariantList foods = r.value("foods").toList();
+    for (int i = 0; i < foods.size(); ++i) {
+        QVariantMap f = foods.at(i).toMap();
+        QString name = f.value("food_name").toString();
+        if (name.isEmpty())
+            name = f.value("child_meal_name").toString();
+        const QString brand = f.value("brand").toString();
+        if (!brand.isEmpty())
+            name += " (" + brand + ")";
+        f["_name"] = name;
+        f["_kcal"] = f.value("unit").toString() == f.value("serving_unit").toString()
+                         ? scaledValue(f.value("calories").toDouble(), f.value("quantity").toDouble(),
+                                       f.value("serving_size").toDouble())
+                         : -1.0;
+        m_recipeFoods.append(f);
+    }
+    double servings = r.value("total_servings").toDouble();
+    if (servings <= 0.0)
+        servings = 1.0;
+    m_recipeReady = true;
+    setStatus(QString());
+    emit recipeFoodsChanged();
+    emit recipeLoaded(r.value("name").toString(), servings);
 }
 
 QVariantList SparkyClient::recipeFoods() const
@@ -382,11 +445,16 @@ QVariantList SparkyClient::recipeFoods() const
     QVariantList out;
     for (int i = 0; i < m_recipeFoods.size(); ++i) {
         const QVariantMap f = m_recipeFoods.at(i).toMap();
+        const double kcal = f.value("_kcal").toDouble();
         QVariantMap item;
         item["index"] = i;
-        item["title"] = f.value("name");
-        item["description"] = QString::number(f.value("quantity").toDouble()) + " " + f.value("unit").toString()
-                              + " · " + kcalText(f.value("kcal").toDouble());
+        item["title"] = f.value("_name");
+        item["quantity"] = f.value("quantity").toDouble();
+        item["unit"] = f.value("unit").toString();
+        QString desc = QString::number(f.value("quantity").toDouble()) + " " + f.value("unit").toString();
+        if (kcal >= 0.0)
+            desc += " · " + kcalText(kcal);
+        item["description"] = desc;
         out.append(item);
     }
     return out;
@@ -395,9 +463,29 @@ QVariantList SparkyClient::recipeFoods() const
 double SparkyClient::recipeKcal() const
 {
     double sum = 0.0;
-    for (int i = 0; i < m_recipeFoods.size(); ++i)
-        sum += m_recipeFoods.at(i).toMap().value("kcal").toDouble();
+    for (int i = 0; i < m_recipeFoods.size(); ++i) {
+        const double kcal = m_recipeFoods.at(i).toMap().value("_kcal").toDouble();
+        if (kcal < 0.0)
+            return -1.0;
+        sum += kcal;
+    }
     return sum;
+}
+
+void SparkyClient::setRecipeFoodQuantity(int index, double quantity)
+{
+    if (index < 0 || index >= m_recipeFoods.size() || quantity <= 0.0)
+        return;
+    QVariantMap f = m_recipeFoods.at(index).toMap();
+    const double old = f.value("quantity").toDouble();
+    if (old == quantity)
+        return;
+    if (f.value("_kcal").toDouble() >= 0.0)
+        f["_kcal"] = old > 0.0 ? f.value("_kcal").toDouble() * quantity / old : -1.0;
+    f["quantity"] = quantity;
+    m_recipeFoods[index] = f;
+    m_recipeFoodsEdited = true;
+    emit recipeFoodsChanged();
 }
 
 void SparkyClient::addFoodItemToRecipe(int index, double quantity, const QString &unit)
@@ -415,13 +503,16 @@ void SparkyClient::addIngredient(const QString &foodId, const QString &variantId
                                  double quantity, const QString &unit, double kcal)
 {
     QVariantMap f;
-    f["foodId"] = foodId;
-    f["variantId"] = variantId;
-    f["name"] = name;
+    f["item_type"] = "food";
+    f["food_id"] = foodId;
+    if (!variantId.isEmpty())
+        f["variant_id"] = variantId;
+    f["_name"] = name;
     f["quantity"] = quantity;
     f["unit"] = unit;
-    f["kcal"] = kcal;
+    f["_kcal"] = kcal;
     m_recipeFoods.append(f);
+    m_recipeFoodsEdited = true;
     setStatus(QString());
     emit notice(tr("Added to the recipe"));
     emit recipeFoodsChanged();
@@ -433,36 +524,42 @@ void SparkyClient::removeRecipeFood(int index)
     if (index < 0 || index >= m_recipeFoods.size())
         return;
     m_recipeFoods.removeAt(index);
+    m_recipeFoodsEdited = true;
     emit recipeFoodsChanged();
 }
 
 void SparkyClient::saveRecipe(const QString &name, double servings)
 {
-    if (!configured() || m_saving || name.trimmed().isEmpty() || servings <= 0.0 || m_recipeFoods.isEmpty())
+    if (!configured() || m_saving || !m_recipeReady || name.trimmed().isEmpty() || servings <= 0.0
+        || m_recipeFoods.isEmpty())
         return;
     QVariantList foods;
     for (int i = 0; i < m_recipeFoods.size(); ++i) {
-        const QVariantMap f = m_recipeFoods.at(i).toMap();
-        QVariantMap m;
-        m["item_type"] = "food";
-        m["food_id"] = f.value("foodId");
-        if (!f.value("variantId").toString().isEmpty())
-            m["variant_id"] = f.value("variantId");
-        m["quantity"] = f.value("quantity");
-        m["unit"] = f.value("unit");
+        // Rows of a loaded recipe go back whole, so their stored nutrition values stay.
+        QVariantMap m = m_recipeFoods.at(i).toMap();
+        m.remove("_name");
+        m.remove("_kcal");
+        m.remove("id");
+        m.remove("meal_id");
         foods.append(m);
     }
     QVariantMap body;
     body["name"] = name.trimmed();
-    body["is_public"] = false;
-    body["serving_size"] = 1;
-    body["serving_unit"] = "serving";
     body["total_servings"] = servings;
-    body["foods"] = foods;
+    if (m_editRecipeId.isEmpty()) {
+        body["is_public"] = false;
+        body["serving_size"] = 1;
+        body["serving_unit"] = "serving";
+    }
+    // The server keeps every field that is left out, and replaces the whole ingredient list.
+    if (m_editRecipeId.isEmpty() || m_recipeFoodsEdited)
+        body["foods"] = foods;
     setBusy(true);
     setSaving(true);
     setStatus(tr("Saving the recipe…"));
-    connect(sendJson("POST", "/api/meals", body), SIGNAL(finished()), this, SLOT(onSaveRecipeReply()));
+    HttpReply *reply = m_editRecipeId.isEmpty() ? sendJson("POST", "/api/meals", body)
+                                                : sendJson("PUT", "/api/meals/" + idPath(m_editRecipeId), body);
+    connect(reply, SIGNAL(finished()), this, SLOT(onSaveRecipeReply()));
 }
 
 void SparkyClient::onSaveRecipeReply()
