@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -27,6 +28,7 @@ class SparkyClient : public QObject
     // A food is being saved or logged (unlike busy, not set while only searching).
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString logText READ logText NOTIFY logChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY diaryChanged)
     Q_PROPERTY(QString totalText READ totalText NOTIFY diaryChanged)
     // Each item: { id, title, description, meal }
@@ -61,6 +63,8 @@ public:
     bool busy() const { return m_busy; }
     bool saving() const { return m_saving; }
     QString status() const { return m_status; }
+    QString logText() const { return m_log.join("\n"); }
+    Q_INVOKABLE bool copyLog();
     QString dateText() const;
     QString totalText() const { return m_totalText; }
     QVariantList entries() const { return m_entries; }
@@ -129,8 +133,9 @@ public:
     Q_INVOKABLE void loadPrevDay();
     Q_INVOKABLE void loadNextDay();
     Q_INVOKABLE void reload();
-    // Back on the diary: drops a message that belonged to the closed page.
-    Q_INVOKABLE void clearStatus() { if (!m_busy) setStatus(QString()); }
+    // Back on the diary: drops a message that belonged to the closed page,
+    // but never one about the diary itself (its reload can fail before the page is gone).
+    Q_INVOKABLE void clearStatus() { if (!m_busy && !m_diaryStatus) setStatus(QString()); }
 
 Q_SIGNALS:
     void settingsChanged();
@@ -142,6 +147,7 @@ Q_SIGNALS:
     void waterChanged();
     void mealTypesChanged();
     void foodLogged();
+    void logChanged();
     void recentMealsChanged();
     void recipesChanged();
     void recipeFoodsChanged();
@@ -157,6 +163,7 @@ public Q_SLOTS:
     void onAppShown();
 
 private Q_SLOTS:
+    void onAnyReply();
     void onDiaryReply();
     void onFoodsReply();
     void onGoalsReply();
@@ -191,6 +198,15 @@ private:
     bool m_tlsReady;
     QString m_certText;
     QSettings m_settings;
+    // Newest line first. Never log the API key, the server address or food names.
+    void log(const QString &line);
+    void checkCopied();
+    static QString dayText(const QDate &day);
+    QStringList m_log;
+    // The last copy, until the diary was read again: ids the server created, their day and meal.
+    QStringList m_copiedIds;
+    QDate m_copyDay;
+    QString m_copyPlace;
     void changeDay(const QDate &day);
     bool followToday();
     // An empty mealTypeId means: into the recipe being written, not the diary.
@@ -210,6 +226,7 @@ private:
     bool m_busy;
     bool m_saving;
     QString m_status;
+    bool m_diaryStatus; // m_status is about loading the diary
     QString m_totalText;
     QVariantList m_entries;
     QVariantList m_foods;

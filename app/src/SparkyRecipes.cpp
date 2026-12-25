@@ -193,6 +193,11 @@ void SparkyClient::copyMeal(const QVariantMap &meal, const QString &targetMealTy
     setBusy(true);
     setSaving(true);
     setStatus(tr("Copying…"));
+    m_copiedIds.clear();
+    m_copyDay = m_date;
+    m_copyPlace = dayText(m_date) + ", " + mealTypeName(targetMealTypeId);
+    log("copy " + body.value("sourceDate").toString() + " " + source + " to "
+        + body.value("targetDate").toString() + " " + target);
     connect(sendJson("POST", "/api/food-entries/copy", body), SIGNAL(finished()), this, SLOT(onCopyMealReply()));
 }
 
@@ -205,18 +210,47 @@ void SparkyClient::onCopyMealReply()
     setBusy(false);
     setSaving(false);
     if (!reply->ok() || (reply->status() != 200 && reply->status() != 201)) {
-        setStatus(failText(tr("Could not copy the meal"), reply));
+        QString e = failText(tr("Could not copy the meal"), reply);
+        if (!reply->ok())
+            e += "\n" + tr("It may have arrived all the same. Trying again does not double it.");
+        setStatus(e);
         return;
     }
     bb::data::JsonDataAccess jda;
-    const int count = jda.loadFromBuffer(reply->body()).toList().size();
+    const QVariantList made = jda.loadFromBuffer(reply->body()).toList();
+    const int count = made.size();
+    log("copy: the server created " + QString::number(count) + " foods");
     if (count == 0) {
-        setStatus(tr("Nothing was copied: that meal already has these foods."));
+        setStatus(tr("Nothing was copied: these foods are already in %1.").arg(m_copyPlace));
         return;
     }
-    emit notice(count == 1 ? tr("1 food copied") : tr("%1 foods copied").arg(count));
+    for (int i = 0; i < count; ++i) {
+        const QString id = made.at(i).toMap().value("id").toString();
+        if (!id.isEmpty())
+            m_copiedIds << id;
+    }
+    emit notice(count == 1 ? tr("1 food copied to %1").arg(m_copyPlace)
+                           : tr("%1 foods copied to %2").arg(count).arg(m_copyPlace));
     emit foodLogged();
     reload();
+}
+
+// After a copy: are the foods the server says it created really in the diary it sends?
+void SparkyClient::checkCopied()
+{
+    if (m_copiedIds.isEmpty() || m_copyDay != m_date)
+        return;
+    int found = 0;
+    for (int i = 0; i < m_diary.size(); ++i)
+        if (m_copiedIds.contains(m_diary.at(i).id))
+            ++found;
+    const int missing = m_copiedIds.size() - found;
+    log("copy check: " + QString::number(found) + " of " + QString::number(m_copiedIds.size()) + " in the diary");
+    m_copiedIds.clear();
+    if (missing > 0)
+        setStatus(tr("The server copied the meal, but %1 of its foods are not in the diary it sent. "
+                     "Please send the log (swipe down, Log).").arg(missing));
+    m_diaryStatus = m_diaryStatus || missing > 0;
 }
 
 void SparkyClient::saveMealAsRecipe(const QVariantMap &meal, const QString &recipeName)

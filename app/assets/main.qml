@@ -40,6 +40,10 @@ NavigationPane {
         ComponentDefinition {
             id: aboutPageDefinition
             source: "asset:///AboutPage.qml"
+        },
+        ComponentDefinition {
+            id: logPageDefinition
+            source: "asset:///LogPage.qml"
         }
     ]
 
@@ -58,6 +62,13 @@ NavigationPane {
             title: qsTr("About")
             onTriggered: nav.push(aboutPageDefinition.createObject())
         }
+        actions: [
+            ActionItem {
+                title: qsTr("Log")
+                imageSource: "asset:///images/ic_recipes.png"
+                onTriggered: nav.push(logPageDefinition.createObject())
+            }
+        ]
     }
 
     Page {
