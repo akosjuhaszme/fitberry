@@ -448,13 +448,51 @@ NavigationPane {
         toast.show();
     }
 
+    // The page on top lets go of the camera while the app is minimised or the screen is off:
+    // an open viewfinder keeps the phone busy.
+    property bool covered: false
+    property bool asleep: false
+    function updateCamera() {
+        var page = nav.top;
+        if (!page || !page.pauseCamera)
+            return;
+        if (covered || asleep)
+            page.pauseCamera();
+        else
+            page.resumeCamera();
+    }
+    function appCovered() {
+        covered = true;
+        updateCamera();
+    }
+    function appShown() {
+        covered = false;
+        asleep = false;
+        updateCamera();
+    }
+    function appAsleep() {
+        asleep = true;
+        updateCamera();
+    }
+    function appAwake() {
+        asleep = false;
+        updateCamera();
+    }
+
     onPopTransitionEnded: {
+        if (page.pauseCamera)
+            page.pauseCamera();
         page.destroy();
         if (nav.top == diaryPage)
             _sparky.clearStatus();
     }
 
     onCreationCompleted: {
+        Application.thumbnail.connect(nav.appCovered);
+        Application.invisible.connect(nav.appCovered);
+        Application.fullscreen.connect(nav.appShown);
+        Application.asleep.connect(nav.appAsleep);
+        Application.awake.connect(nav.appAwake);
         _sparky.diaryChanged.connect(nav.fillList);
         _sparky.foodLogged.connect(nav.onFoodLogged);
         _sparky.ingredientAdded.connect(nav.onFoodLogged);

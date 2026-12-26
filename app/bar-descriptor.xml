@@ -2,7 +2,7 @@
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
     <id>com.github.akosjuhaszme.fitberry</id>
     <name>FitBerry</name>
-    <versionNumber>0.0.19</versionNumber>
+    <versionNumber>0.0.20</versionNumber>
     <buildId>2</buildId>
     <description>Food diary for your own SparkyFitness server: calories, macros, water, barcode scan and recipes. Alpha version. Requires a rooted phone with Development Mode. Needs a self-hosted SparkyFitness server.</description>
     <author>akosjuhaszme</author>
