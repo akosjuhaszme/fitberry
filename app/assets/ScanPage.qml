@@ -6,6 +6,23 @@ import bb.cascades.multimedia 1.2
 Page {
     id: scanPage
     property bool done: false
+    property bool cameraOn: false
+
+    function pauseCamera() {
+        if (!cameraOn)
+            return;
+        cameraOn = false;
+        camera.stopViewfinder();
+        camera.close();
+    }
+
+    function resumeCamera() {
+        if (cameraOn || done)
+            return;
+        cameraOn = true;
+        camera.open(CameraUnit.Rear);
+    }
+
     titleBar: TitleBar {
         title: qsTr("Scan barcode")
     }
@@ -16,6 +33,10 @@ Page {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
             onCameraOpened: {
+                if (!scanPage.cameraOn) { // paused while it was still opening
+                    camera.close();
+                    return;
+                }
                 getSettings(cameraSettings);
                 cameraSettings.focusMode = CameraFocusMode.ContinuousAuto;
                 applySettings(cameraSettings);
@@ -33,6 +54,7 @@ Page {
                     onDetected: {
                         if (scanPage.done) return;
                         scanPage.done = true;
+                        scanPage.pauseCamera();
                         _sparky.lookupBarcode(data);
                         nav.pop();
                     }
@@ -49,5 +71,5 @@ Page {
             textStyle.base: SystemDefaults.TextStyles.TitleText
         }
     }
-    onCreationCompleted: camera.open(CameraUnit.Rear)
+    onCreationCompleted: resumeCamera()
 }
