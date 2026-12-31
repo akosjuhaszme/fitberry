@@ -60,7 +60,11 @@ NavigationPane {
         }
         helpAction: HelpActionItem {
             title: qsTr("About")
-            onTriggered: nav.push(aboutPageDefinition.createObject())
+            onTriggered: {
+                var about = aboutPageDefinition.createObject();
+                about.navPane = nav;
+                nav.push(about);
+            }
         }
     }
 
