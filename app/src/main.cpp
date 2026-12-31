@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "SparkyClient.h"
+#include "Feedback.h"
 
 #include <QTextCodec>
 #include <bb/cascades/AbstractCover>
@@ -19,8 +20,10 @@ Q_DECL_EXPORT int main(int argc, char **argv)
     QCoreApplication::setApplicationName("FitBerry");
     SparkyClient sparky;
     QObject::connect(&app, SIGNAL(fullscreen()), &sparky, SLOT(onAppShown()));
+    Feedback feedback("akosjuhaszme+bb@gmail.com", "https://github.com/akosjuhaszme/fitberry/issues/new/choose");
     QmlDocument *qml = QmlDocument::create("asset:///main.qml").parent(&app);
     qml->setContextProperty("_sparky", &sparky);
+    qml->setContextProperty("_feedback", &feedback);
     AbstractPane *root = qml->createRootObject<AbstractPane>();
     Application::instance()->setScene(root);
     // Active Frame on the home screen.

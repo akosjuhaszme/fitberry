@@ -4,7 +4,7 @@ Native BlackBerry 10 (Cascades) client for a **self-hosted [SparkyFitness](https
 
 FitBerry only talks to the SparkyFitness HTTP API (with an API key, header `x-api-key`); it contains no SparkyFitness code.
 
-Status: **0.0.22 alpha** — food diary grouped by meal with kcal and macros against your goals, water intake, food search (your library + Open Food Facts), barcode scan, recent/top foods, adding your own food, copying an earlier meal, your own recipes (SparkyFitness "meals"), logging, editing and deleting entries. Server settings and About are in the swipe-down menu. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
+Status: **0.0.23 alpha** — food diary grouped by meal with kcal and macros against your goals, water intake, food search (your library + Open Food Facts), barcode scan, recent/top foods, adding your own food, copying an earlier meal, your own recipes (SparkyFitness "meals"), logging, editing and deleting entries. Server settings and About are in the swipe-down menu. HTTPS goes through a bundled Mbed TLS (TLS 1.2/1.3), optionally with a client certificate.
 
 <p>
   <img src="docs/screenshots/diary.png" width="360" alt="Food diary of the day with calories, macros and water">
@@ -52,3 +52,7 @@ On the phone, copy `client.pem` and `client.key` (PEM, key **unencrypted**; not 
 If your server's HTTPS certificate comes from your **own CA** (not a public one), also copy that CA certificate as `Documents/FitBerry/ca.pem`; it is trusted in addition to the built-in roots, and the chain and hostname/IP checks stay on. A port in the address (e.g. `https://vpn.example.com:9443`) and a bare IPv4 address work. With an IP, either the server certificate lists that IP as a subjectAltName, or you fill in **Server name** in the settings (e.g. `fitberry.internal`): FitBerry then connects to the IP but uses that name for SNI, the certificate check and the Host header.
 
 License: MIT.
+
+## Feedback
+
+Swipe down from the top > *About* > *Send feedback* opens the phone's mail composer with the app and phone version filled in. The app's log goes in only if you tick it, with names and links hidden, and nothing is sent until you press Send. You can also use the [form on GitHub](https://github.com/akosjuhaszme/fitberry/issues/new/choose).
