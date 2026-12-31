@@ -385,7 +385,7 @@ void SparkyClient::checkCopied()
     m_copiedIds.clear();
     if (missing > 0)
         setStatus(tr("The server copied the meal, but %1 of its foods are not in the diary it sent. "
-                     "Please send the log (swipe down, Log).").arg(missing));
+                     "Please send the log (swipe down, Settings, Open the log).").arg(missing));
     m_diaryStatus = m_diaryStatus || missing > 0;
 }
 

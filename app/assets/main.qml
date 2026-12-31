@@ -50,7 +50,7 @@ NavigationPane {
     // BB10 application menu (swipe down from the top).
     Menu.definition: MenuDefinition {
         settingsAction: SettingsActionItem {
-            title: qsTr("Server settings")
+            title: qsTr("Settings")
             onTriggered: {
                 _sparky.checkCertFiles();
                 settingsBox.visible = true;
@@ -62,13 +62,6 @@ NavigationPane {
             title: qsTr("About")
             onTriggered: nav.push(aboutPageDefinition.createObject())
         }
-        actions: [
-            ActionItem {
-                title: qsTr("Log")
-                imageSource: "asset:///images/ic_recipes.png"
-                onTriggered: nav.push(logPageDefinition.createObject())
-            }
-        ]
     }
 
     Page {
@@ -196,6 +189,23 @@ NavigationPane {
                         _sparky.saveSettings(urlField.text, keyField.text, nameField.text);
                         keyField.text = "";
                         settingsBox.visible = !_sparky.configured;
+                    }
+                }
+                Container {
+                    layout: StackLayout {
+                        orientation: LayoutOrientation.LeftToRight
+                    }
+                    Button {
+                        text: qsTr("Open the log")
+                        onClicked: nav.push(logPageDefinition.createObject())
+                    }
+                    Button {
+                        text: qsTr("Close settings")
+                        visible: _sparky.configured
+                        onClicked: {
+                            keyField.text = "";
+                            settingsBox.visible = false;
+                        }
                     }
                 }
                 Divider { }
