@@ -101,7 +101,7 @@ QString HttpReply::errorString() const
 {
     QString e = QString::fromUtf8(m_result.error.c_str());
     if (e.startsWith("certificate:") && !hasServerCa())
-        e += QString::fromLatin1(" No own server CA is in use: see Server settings for Documents/FitBerry/ca.pem.");
+        e += QString::fromLatin1(" No own server CA is in use: see Settings for Documents/FitBerry/ca.pem.");
     return e;
 }
 
