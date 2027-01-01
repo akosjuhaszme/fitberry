@@ -234,6 +234,8 @@ void SparkyClient::onAnyReply()
         return;
     QString line = reply->property("logName").toString() + " -> " + QString::number(reply->status()) + ", "
                    + QString::number(reply->body().size()) + " bytes";
+    if (reply->retried())
+        line += ", second try";
     if (!reply->ok()) {
         QString error = reply->errorString();
         const QString host = QUrl(serverUrl()).host();
@@ -770,6 +772,13 @@ void SparkyClient::lookupBarcode(const QString &code)
     connect(reply, SIGNAL(finished()), this, SLOT(onBarcodeReply()));
 }
 
+// After a lookup that got no answer: the same code again, without the camera.
+void SparkyClient::retryBarcode()
+{
+    if (!m_retryCode.isEmpty())
+        lookupBarcode(QString(m_retryCode)); // a copy: the lookup clears m_retryCode
+}
+
 void SparkyClient::onBarcodeReply()
 {
     HttpReply *reply = qobject_cast<HttpReply *>(sender());
@@ -780,8 +789,13 @@ void SparkyClient::onBarcodeReply()
         return;
     m_localDone = true;
     if (!reply->ok() || reply->status() != 200) {
-        m_localError = tr("barcode %1: %2 (HTTP %3)").arg(m_searchTerm, reply->errorString()).arg(reply->status());
+        if (reply->status() == 0)
+            m_localError = tr("barcode %1: %2").arg(m_searchTerm, reply->errorString());
+        else
+            m_localError = tr("barcode %1: %2 (HTTP %3)").arg(m_searchTerm, reply->errorString()).arg(reply->status());
         rebuildFoods();
+        m_retryCode = m_searchTerm;
+        emit retryCodeChanged();
         return;
     }
     bb::data::JsonDataAccess jda;
@@ -924,6 +938,10 @@ QVariantMap SparkyClient::registerFood(const QVariantMap &item, const QVariantMa
 // Local results first, then online ones.
 void SparkyClient::rebuildFoods()
 {
+    if (!m_retryCode.isEmpty()) {
+        m_retryCode.clear();
+        emit retryCodeChanged();
+    }
     m_foods.clear();
     for (int i = 0; i < m_localFoods.size(); ++i)
         m_foods.append(m_localFoods.at(i));

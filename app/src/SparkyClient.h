@@ -28,6 +28,8 @@ class SparkyClient : public QObject
     // A food is being saved or logged (unlike busy, not set while only searching).
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    // Barcode whose lookup failed and can be tried again, else empty.
+    Q_PROPERTY(QString retryCode READ retryCode NOTIFY retryCodeChanged)
     Q_PROPERTY(QString logText READ logText NOTIFY logChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY diaryChanged)
     Q_PROPERTY(QString totalText READ totalText NOTIFY diaryChanged)
@@ -88,6 +90,8 @@ public:
     Q_INVOKABLE void loadRecentFoods();
     // Looks up a scanned EAN/UPC code; the result replaces the search list.
     Q_INVOKABLE void lookupBarcode(const QString &code);
+    Q_INVOKABLE void retryBarcode();
+    QString retryCode() const { return m_retryCode; }
     Q_INVOKABLE void updateEntry(const QString &entryId, double quantity, const QString &unit,
                                  const QString &mealTypeId);
     Q_INVOKABLE void logFoodItem(int key, const QString &mealTypeId, double quantity, const QString &unit);
@@ -146,6 +150,7 @@ Q_SIGNALS:
     void statusChanged();
     void diaryChanged();
     void foodsChanged();
+    void retryCodeChanged();
     void waterChanged();
     void mealTypesChanged();
     void foodLogged();
@@ -241,6 +246,7 @@ private:
     void saveFood(const QVariantMap &body, const QString &mealTypeId, double quantity, const QString &unit);
     QDate m_date;
     QDate m_today;          // the calendar day at the last check
+    QString m_retryCode;    // barcode whose lookup failed, empty otherwise
     QString m_scannedCode;  // barcode of the current search, empty for a text search
     bool m_busy;
     bool m_saving;
