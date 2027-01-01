@@ -15,12 +15,16 @@ struct TlsHttpResult {
     std::string error;     // empty on success
     std::string tlsInfo;   // e.g. "TLSv1.3 TLS1-3-AES-128-GCM-SHA256"
     bool sent;             // the request (or a part of it) left the phone
-    TlsHttpResult() : status(0), sent(false) {}
+    bool lost;             // the connection went dead or was cut (see error)
+    bool retried;          // this is the result of the second try
+    TlsHttpResult() : status(0), sent(false), lost(false), retried(false) {}
 };
 
 // Call once from the main thread before any request.
 bool tlsHttpGlobalInit();
 
+// A connection that goes dead is tried once more on a new one, unless the request
+// changes something and may have reached the server.
 // Blocking; call it from a worker thread. GET requests may run side by side;
 // all other methods run one after the other.
 // method: "GET", "POST", "DELETE", ...

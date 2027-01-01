@@ -87,6 +87,11 @@ bool HttpReply::maybeArrived() const
     return !ok() && m_result.sent;
 }
 
+bool HttpReply::retried() const
+{
+    return m_result.retried;
+}
+
 int HttpReply::status() const
 {
     return m_result.status;

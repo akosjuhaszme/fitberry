@@ -95,6 +95,12 @@ Page {
             visible: _sparky.status != ""
             multiline: true
         }
+        Button {
+            text: qsTr("Try again")
+            visible: _sparky.retryCode != ""
+            horizontalAlignment: HorizontalAlignment.Fill
+            onClicked: _sparky.retryBarcode()
+        }
         ActivityIndicator {
             running: _sparky.busy
             visible: _sparky.busy
