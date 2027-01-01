@@ -6,8 +6,12 @@ import bb.cascades 1.4
 Container {
     horizontalAlignment: HorizontalAlignment.Fill
     InfoSection {
-        title: "0.0.24 (2027-01-01)"
+        title: "0.0.25 (2027-01-01)"
         text: "- About page with Help and Changelog.\n- Feedback form with a category, a subject and a description."
+    }
+    InfoSection {
+        title: "0.0.24 (2027-01-01)"
+        text: "- Tries again by itself when the connection broke.\n- \"Try again\" after a barcode lookup that failed."
     }
     InfoSection {
         title: "0.0.23 (2026-12-31)"
