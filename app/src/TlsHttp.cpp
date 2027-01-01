@@ -32,9 +32,20 @@ std::string mbedErr(const char *what, int code)
 {
     char buf[160];
     mbedtls_strerror(code, buf, sizeof buf);
-    char out[256];
-    snprintf(out, sizeof out, "%s: -0x%04X %s", what, (unsigned)(-code), buf);
+    char out[320];
+    if (code == MBEDTLS_ERR_SSL_TIMEOUT)
+        snprintf(out, sizeof out, "the server did not answer in time (%s: -0x%04X)", what, (unsigned)(-code));
+    else
+        snprintf(out, sizeof out, "%s: -0x%04X %s", what, (unsigned)(-code), buf);
     return out;
+}
+
+// The connection went dead or was cut, as opposed to an answer FitBerry does not accept.
+bool connectionLost(int code)
+{
+    return code == MBEDTLS_ERR_SSL_TIMEOUT || code == MBEDTLS_ERR_SSL_CONN_EOF
+           || code == MBEDTLS_ERR_NET_CONN_RESET || code == MBEDTLS_ERR_NET_RECV_FAILED
+           || code == MBEDTLS_ERR_NET_SEND_FAILED;
 }
 
 std::string verifyErr(unsigned flags)
@@ -72,6 +83,10 @@ pthread_mutex_t g_writeLock = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t g_dnsLock = PTHREAD_MUTEX_INITIALIZER;
 
 const int kConnectTimeoutMs = 15000;
+// The handshake needs no work from the server, so silence there means a dead connection.
+const int kHandshakeTimeoutMs = 10000;
+// First try of a GET: longer than SparkyFitness gives a barcode lookup (12 s).
+const int kFirstReadTimeoutMs = 20000;
 
 int sendUnlocked(void *ctx, const unsigned char *buf, size_t len)
 {
@@ -154,6 +169,13 @@ std::string connectTo(mbedtls_net_context *net, const std::string &name, const s
 
 } // namespace
 
+static TlsHttpResult requestOnce(const std::string &method, const std::string &host,
+                                 const std::string &tlsName,
+                                 const std::string &path, const std::vector<std::string> &headers,
+                                 const std::string &body, const std::string &caFile,
+                                 const std::string &extraCaFile,
+                                 const std::string &certFile, const std::string &keyFile, int timeoutMs);
+
 std::string tlsHttpCheckPem(const std::string &file, bool isKey, std::string *info)
 {
     pthread_mutex_lock(&g_lock);
@@ -215,6 +237,24 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                              const std::string &extraCaFile,
                              const std::string &certFile, const std::string &keyFile, int timeoutMs)
 {
+    const bool isGet = method == "GET";
+    TlsHttpResult r = requestOnce(method, host, tlsName, path, headers, body, caFile, extraCaFile, certFile,
+                                  keyFile, isGet && timeoutMs > kFirstReadTimeoutMs ? kFirstReadTimeoutMs : timeoutMs);
+    // One more try on a new connection. Never repeat a change the server may have carried out.
+    if (r.lost && (isGet || !r.sent)) {
+        r = requestOnce(method, host, tlsName, path, headers, body, caFile, extraCaFile, certFile, keyFile, timeoutMs);
+        r.retried = true;
+    }
+    return r;
+}
+
+static TlsHttpResult requestOnce(const std::string &method, const std::string &host,
+                                 const std::string &tlsName,
+                                 const std::string &path, const std::vector<std::string> &headers,
+                                 const std::string &body, const std::string &caFile,
+                                 const std::string &extraCaFile,
+                                 const std::string &certFile, const std::string &keyFile, int timeoutMs)
+{
     const bool changes = method != "GET";
     if (changes)
         pthread_mutex_lock(&g_writeLock);
@@ -270,7 +310,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
         mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
         mbedtls_ssl_conf_ca_chain(&conf, &ca, 0);
         mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
-        mbedtls_ssl_conf_read_timeout(&conf, (uint32_t)timeoutMs);
+        mbedtls_ssl_conf_read_timeout(&conf, (uint32_t)kHandshakeTimeoutMs);
         if (haveCert) {
             // Never log or copy the key; only the error code is reported.
             ret = mbedtls_x509_crt_parse_file(&own, certFile.c_str());
@@ -292,11 +332,13 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                 break;
         }
         if (ret != 0) {
+            r.lost = connectionLost(ret);
             const unsigned flags = mbedtls_ssl_get_verify_result(&ssl);
             r.error = (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED && flags)
                           ? verifyErr(flags) : alertErr("TLS handshake", ret, haveCert);
             break;
         }
+        mbedtls_ssl_conf_read_timeout(&conf, (uint32_t)timeoutMs);
         r.tlsInfo = std::string(mbedtls_ssl_get_version(&ssl)) + " " + mbedtls_ssl_get_ciphersuite(&ssl);
 
         const std::string hostHeader = tlsName.empty() ? host
@@ -321,7 +363,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                 break;
             sent += size_t(ret);
         }
-        if (ret < 0) { r.error = mbedErr("send", ret); break; }
+        if (ret < 0) { r.lost = connectionLost(ret); r.error = mbedErr("send", ret); break; }
 
         unsigned char buf[4096];
         for (;;) {
@@ -336,6 +378,7 @@ TlsHttpResult tlsHttpRequest(const std::string &method, const std::string &host,
                 break;
             if (ret < 0) {
                 // Some servers just drop the TCP connection after the body.
+                r.lost = connectionLost(ret) && (raw.empty() || ret != MBEDTLS_ERR_NET_CONN_RESET);
                 if (raw.empty() || ret != MBEDTLS_ERR_NET_CONN_RESET)
                     r.error = raw.empty() ? alertErr("read", ret, haveCert) : mbedErr("read", ret);
                 break;
